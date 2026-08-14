@@ -108,19 +108,30 @@ class GraphRepository:
             await session.run(query, {"id": entity["id"], "props": entity, "symbol_ids": accessor_symbol_ids})
 
     async def create_event_channel(self, channel: dict, publisher_ids: list[str], subscriber_ids: list[str]) -> None:
+        # Fixed: original single Cypher query had a scope bug — after the first UNWIND for
+        # publishers, the second WITH e + UNWIND for subscribers lost the publisher context,
+        # causing subscriber relationships to be silently skipped. Split into two queries.
         async with self.driver.session() as session:
             await session.run("""
                 MERGE (e:EventChannel {id: $id})
                 SET e += $props
-                WITH e
-                UNWIND $pub_ids AS pid
-                MATCH (p:Symbol {id: pid})
-                MERGE (p)-[:PUBLISHES]->(e)
-                WITH e
-                UNWIND $sub_ids AS sid
-                MATCH (s:Symbol {id: sid})
-                MERGE (e)-[:SUBSCRIBED_BY]->(s)
-            """, {"id": channel["id"], "props": channel, "pub_ids": publisher_ids, "sub_ids": subscriber_ids})
+            """, {"id": channel["id"], "props": channel})
+
+            if publisher_ids:
+                await session.run("""
+                    MATCH (e:EventChannel {id: $id})
+                    UNWIND $pub_ids AS pid
+                    MATCH (p:Symbol {id: pid})
+                    MERGE (p)-[:PUBLISHES]->(e)
+                """, {"id": channel["id"], "pub_ids": publisher_ids})
+
+            if subscriber_ids:
+                await session.run("""
+                    MATCH (e:EventChannel {id: $id})
+                    UNWIND $sub_ids AS sid
+                    MATCH (s:Symbol {id: sid})
+                    MERGE (e)-[:SUBSCRIBED_BY]->(s)
+                """, {"id": channel["id"], "sub_ids": subscriber_ids})
 
     async def link_tests_to_symbols(self, test_links: list[dict]) -> None:
         """test_links: [{test_symbol_id, production_symbol_id}]"""

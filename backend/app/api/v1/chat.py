@@ -15,34 +15,40 @@ class ChatSessionResponse(BaseModel):
     session_id: uuid.UUID
     repository_id: uuid.UUID
 
+# In-process fallback map — only used when Redis is unavailable.
+# In multi-worker deployments Redis is the source of truth.
 SESSION_REPO_MAP: dict[uuid.UUID, uuid.UUID] = {}
 
 async def _save_session(session_id: uuid.UUID, repository_id: uuid.UUID):
-    SESSION_REPO_MAP[session_id] = repository_id
+    # Write to Redis first (cross-process), then update local cache
     try:
         from app.infrastructure.redis.client import get_redis_client
         client = get_redis_client()
         await client.set(f"chat_session:{session_id}", str(repository_id), ex=86400)
     except Exception:
         pass
+    # Always keep local copy as fallback
+    SESSION_REPO_MAP[session_id] = repository_id
 
 async def _get_session_repo(session_id: uuid.UUID) -> uuid.UUID | None:
-    if session_id in SESSION_REPO_MAP:
-        return SESSION_REPO_MAP[session_id]
+    # Fixed: query Redis first so sessions created on other workers are found.
+    # In-memory map is only a fallback for Redis-unavailable scenarios.
     try:
         from app.infrastructure.redis.client import get_redis_client
         client = get_redis_client()
         val = await client.get(f"chat_session:{session_id}")
         if val:
             repo_uuid = uuid.UUID(val)
-            SESSION_REPO_MAP[session_id] = repo_uuid
+            SESSION_REPO_MAP[session_id] = repo_uuid  # Populate local cache
             return repo_uuid
     except Exception:
         pass
-    return None
+    # Fallback: in-memory map (single-process or Redis offline)
+    return SESSION_REPO_MAP.get(session_id)
 
 @router.post("/repositories/{repository_id}/chat/sessions", response_model=ChatSessionResponse)
 async def create_chat_session(repository_id: uuid.UUID) -> ChatSessionResponse:
+    # Evict oldest entries to bound memory growth
     if len(SESSION_REPO_MAP) > 1000:
         oldest_keys = list(SESSION_REPO_MAP.keys())[:200]
         for k in oldest_keys:

@@ -34,4 +34,7 @@ async def cancel_job(job_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
         }
     except Exception as e:
         await db.rollback()
+        from app.core.exceptions import RepoGenomeError
+        if isinstance(e, RepoGenomeError):
+            raise HTTPException(status_code=e.status_code, detail=e.message)
         raise HTTPException(status_code=500, detail=f"Failed to cancel job: {str(e)}")
