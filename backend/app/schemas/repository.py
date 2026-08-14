@@ -8,7 +8,7 @@ class RepositoryCreate(BaseModel):
     name: str
     project_id: Optional[uuid.UUID] = None
     source_type: Optional[SourceType] = SourceType.GITHUB
-    source_url: Optional[str] = "https://github.com/repoGenome/backend"
+    source_url: Optional[str] = None
 
 class RepositoryStats(BaseModel):
     files: int

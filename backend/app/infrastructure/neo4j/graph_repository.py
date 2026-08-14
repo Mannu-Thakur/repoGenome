@@ -42,18 +42,44 @@ class GraphRepository:
             return record["created"] if record else 0
     
     async def create_relationships(self, relationships: list[dict]) -> int:
-        """Batch create relationships. Each dict: {source_id, target_id, type, props}"""
+        """Batch create relationships. Each dict: {source_id, target_id, type, props}
+        Fixed: replaced apoc.merge.relationship (requires APOC plugin) with native
+        Cypher FOREACH + CASE pattern. All relationship types are whitelisted.
+        """
+        # Whitelist of allowed relationship types to prevent Cypher injection
+        ALLOWED_REL_TYPES = {
+            'CALLS', 'IMPORTS', 'INHERITS', 'IMPLEMENTS', 'DEPENDS_ON',
+            'USES', 'CREATES', 'CONTAINS', 'RETURNS', 'REFERENCES'
+        }
+        safe_rels = [
+            r for r in relationships
+            if str(r.get('type', '')).upper() in ALLOWED_REL_TYPES
+        ]
+        if not safe_rels:
+            return 0
+
+        # Group by type to use static rel type labels in Cypher (no dynamic rel types in Neo4j)
+        from collections import defaultdict
+        by_type: dict[str, list[dict]] = defaultdict(list)
+        for r in safe_rels:
+            by_type[r['type'].upper()].append(r)
+
+        total = 0
         async with self.driver.session() as session:
-            result = await session.run("""
-                UNWIND $rels AS rel
-                MATCH (source:Symbol {id: rel.source_id})
-                MATCH (target:Symbol {id: rel.target_id})
-                CALL apoc.merge.relationship(source, rel.type, {}, rel.props, target)
-                YIELD rel AS created_rel
-                RETURN count(created_rel) AS created
-            """, {"rels": relationships})
-            record = await result.single()
-            return record["created"] if record else 0
+            for rel_type, rels in by_type.items():
+                # Build static query per type — safe because rel_type is from whitelist
+                query = f"""
+                    UNWIND $rels AS rel
+                    MATCH (source:Symbol {{id: rel.source_id}})
+                    MATCH (target:Symbol {{id: rel.target_id}})
+                    MERGE (source)-[r:{rel_type}]->(target)
+                    SET r += rel.props
+                    RETURN count(r) AS created
+                """
+                result = await session.run(query, {"rels": rels})
+                record = await result.single()
+                total += record["created"] if record else 0
+        return total
     
     async def create_api_endpoint(self, endpoint: dict, handler_symbol_id: str) -> None:
         async with self.driver.session() as session:
@@ -66,16 +92,20 @@ class GraphRepository:
             """, {"id": endpoint["id"], "props": endpoint, "handler_id": handler_symbol_id})
 
     async def create_db_entity(self, entity: dict, accessor_symbol_ids: list[str], access_type: str) -> None:
-        rel_type = "READS_FROM" if access_type == "read" else "WRITES_TO"
+        # Fixed: validate access_type against whitelist to prevent Cypher injection
+        # (previously f-string interpolated user-controlled access_type directly into Cypher)
+        ALLOWED_ACCESS_TYPES = {'read': 'READS_FROM', 'write': 'WRITES_TO'}
+        rel_type = ALLOWED_ACCESS_TYPES.get(str(access_type).lower(), 'READS_FROM')
+        query = f"""
+            MERGE (db:DatabaseEntity {{id: $id}})
+            SET db += $props
+            WITH db
+            UNWIND $symbol_ids AS sid
+            MATCH (s:Symbol {{id: sid}})
+            MERGE (s)-[:{rel_type}]->(db)
+        """
         async with self.driver.session() as session:
-            await session.run(f"""
-                MERGE (db:DatabaseEntity {{id: $id}})
-                SET db += $props
-                WITH db
-                UNWIND $symbol_ids AS sid
-                MATCH (s:Symbol {{id: sid}})
-                MERGE (s)-[:{rel_type}]->(db)
-            """, {"id": entity["id"], "props": entity, "symbol_ids": accessor_symbol_ids})
+            await session.run(query, {"id": entity["id"], "props": entity, "symbol_ids": accessor_symbol_ids})
 
     async def create_event_channel(self, channel: dict, publisher_ids: list[str], subscriber_ids: list[str]) -> None:
         async with self.driver.session() as session:

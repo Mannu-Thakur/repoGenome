@@ -19,6 +19,7 @@ from app.analysis.symbols.models import (
 
 
 @register_analyzer("cpp")
+@register_analyzer("c")  # Fixed: .c and .h files detected as "c" were crashing with ValueError
 class CppAnalyzer(LanguageAnalyzer):
     def __init__(self) -> None:
         if tree_sitter_cpp:
@@ -29,7 +30,11 @@ class CppAnalyzer(LanguageAnalyzer):
             self.parser = None
 
     def parse(self, source_code: str, file_path: str) -> Any:
+        # Fixed: guard against None parser when tree-sitter-cpp binary is unavailable
+        if self.parser is None:
+            return None
         return self.parser.parse(bytes(source_code, "utf8"))
+
 
     def _get_location(self, node: Any) -> Location:
         return Location(

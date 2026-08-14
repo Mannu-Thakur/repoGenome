@@ -141,24 +141,25 @@ class CodebaseIndexer:
                     symbol_map[sym_data.name] = sym_obj
                     symbol_map[qual_name] = sym_obj
 
-                # API endpoint detection
-                if "router." in source_code or "@app." in source_code or "app." in source_code:
-                    for line in source_code.splitlines():
-                        if any(kw in line for kw in ["@router.", "router.get", "router.post", "router.delete", "router.put"]):
-                            parts = line.strip().split('"')
-                            if len(parts) >= 2:
-                                route_path = parts[1]
-                                method = "GET"
-                                for m in ["POST", "PUT", "DELETE", "PATCH"]:
-                                    if m.lower() in line.lower():
-                                        method = m
-                                api_rec = APIEndpoint(
-                                    id=uuid.uuid4(),
-                                    repository_version_id=version.id,
-                                    path=route_path if route_path.startswith("/") else f"/api/v1/{route_path}",
-                                    method=method
-                                )
-                                self.session.add(api_rec)
+                # API endpoint detection using regex — handles single and double quoted path strings
+                # Fixed: previous code only split on double-quotes, missing single-quoted routes.
+                # Fixed: method detection checked if 'post' in line which matched paths like '/posts' as POST.
+                import re as _re
+                for src_line in source_code.splitlines():
+                    route_match = _re.search(
+                        r'@(?:router|app)\.(get|post|put|delete|patch|head|options)\s*\(\s*[\'"]([^\'"]+)[\'"]',
+                        src_line, _re.IGNORECASE
+                    )
+                    if route_match:
+                        method = route_match.group(1).upper()
+                        route_path = route_match.group(2)
+                        api_rec = APIEndpoint(
+                            id=uuid.uuid4(),
+                            repository_version_id=version.id,
+                            path=route_path if route_path.startswith("/") else f"/api/v1/{route_path}",
+                            method=method
+                        )
+                        self.session.add(api_rec)
 
                 # Risk hotspots detection
                 if lines_count > 150:

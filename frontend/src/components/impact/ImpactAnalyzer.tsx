@@ -69,22 +69,22 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
   const sampleTargets = ['PaymentService', 'POST /api/checkout', 'AuthService', 'DatabasePool', 'health_check'];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Top Header & Search Deck Row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 16, alignItems: 'center' }}>
         {/* Title Badge & Search Input (8 cols) */}
         <div style={{ gridColumn: 'span 8', position: 'relative' }} ref={dropdownRef}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-            <div style={{ width: 28, height: 28, borderRadius: 8, background: 'rgba(14, 165, 233, 0.15)', border: '1px solid rgba(14, 165, 233, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Target style={{ width: 15, height: 15, color: 'var(--accent)' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <div className="pure-glass-icon-orb">
+              <Target style={{ width: 16, height: 16, color: 'rgba(255, 255, 255, 0.9)' }} />
             </div>
-            <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.01em' }}>
+            <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.01em' }}>
               Impact Target & Scope Configuration
             </h3>
           </div>
 
           <div style={{ position: 'relative' }}>
-            <Search style={{ position: 'absolute', left: 14, top: 12, width: 16, height: 16, color: 'var(--accent)' }} />
+            <Search style={{ position: 'absolute', left: 16, top: 14, width: 16, height: 16, color: 'rgba(255, 255, 255, 0.7)' }} />
             <input
               id="target-symbol"
               type="text"
@@ -93,17 +93,18 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
               onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
               onKeyDown={(e) => e.key === 'Enter' && handleAnalyze()}
               placeholder="Type symbol name or endpoint route (e.g. PaymentService, POST /api/checkout)..."
-              className="neo-inset"
               style={{
                 width: '100%',
-                padding: '11px 16px 11px 40px',
+                padding: '12px 18px 12px 44px',
                 fontSize: 13,
                 fontWeight: 500,
                 color: 'var(--text-primary)',
                 outline: 'none',
-                borderRadius: 'var(--radius-md)',
-                background: 'rgba(11, 15, 25, 0.7)',
-                border: '1px solid var(--glass-border)'
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid rgba(255, 255, 255, 0.15)',
+                borderTop: '1px solid rgba(255, 255, 255, 0.3)',
+                borderRadius: '12px',
+                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.25)'
               }}
             />
           </div>
@@ -111,17 +112,16 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
           {/* Autocomplete Dropdown */}
           {showSuggestions && suggestions.length > 0 && (
             <div
-              className="neo-card"
+              className="prize-glass-panel"
               style={{
                 position: 'absolute',
                 top: '100%',
                 left: 0,
                 right: 0,
-                marginTop: 6,
-                padding: 6,
+                marginTop: 8,
+                padding: 8,
                 zIndex: 100,
-                background: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--glass-border-hover)'
+                borderRadius: 14
               }}
             >
               {suggestions.map((sug) => (
@@ -134,22 +134,23 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
                   style={{
                     width: '100%',
                     textAlign: 'left',
-                    padding: '8px 12px',
+                    padding: '9px 14px',
                     fontSize: 12,
                     color: 'var(--text-primary)',
                     background: 'transparent',
                     border: 'none',
-                    borderRadius: 6,
+                    borderRadius: 8,
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'space-between'
+                    justifyContent: 'space-between',
+                    transition: 'all 0.15s'
                   }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(56, 189, 248, 0.1)')}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)')}
                   onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                 >
                   <span style={{ fontWeight: 500 }}>{sug}</span>
-                  <span style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 600 }}>Select</span>
+                  <span style={{ fontSize: 10, color: 'rgba(255, 255, 255, 0.8)', fontWeight: 700 }}>Select</span>
                 </button>
               ))}
             </div>
@@ -161,10 +162,10 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
           <button
             onClick={() => handleAnalyze()}
             disabled={!target.trim() || isAnalyzing}
-            className="neo-btn-primary"
+            className="prize-btn"
             style={{
               width: '100%',
-              height: 44,
+              height: 46,
               justifyContent: 'center',
               padding: '0 20px',
               fontSize: 13,
@@ -172,7 +173,6 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
               display: 'flex',
               alignItems: 'center',
               gap: 8,
-              borderRadius: 'var(--radius-md)',
               opacity: (!target.trim() || isAnalyzing) ? 0.6 : 1,
               marginTop: 'auto'
             }}
@@ -193,13 +193,13 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
       </div>
 
       {/* Scope Controls Row: Quick Launch Target Chips & Propagation Depth Slider */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 16, alignItems: 'center', paddingTop: 4 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 16, alignItems: 'center', paddingTop: 2 }}>
         {/* Quick Launch Targets (7 cols) */}
         <div style={{ gridColumn: 'span 7', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.04em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
             Quick Samples:
           </span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {sampleTargets.map((st) => (
               <button
                 key={st}
@@ -207,15 +207,16 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
                   setTarget(st);
                   handleAnalyze(st);
                 }}
-                className={`neo-btn ${target === st ? 'active' : ''}`}
                 style={{
+                  padding: '6px 12px',
+                  borderRadius: 10,
                   fontSize: 11,
-                  fontWeight: 500,
-                  padding: '4px 12px',
-                  borderRadius: 'var(--radius-full)',
-                  borderColor: target === st ? 'var(--accent)' : 'rgba(255, 255, 255, 0.08)',
-                  background: target === st ? 'var(--accent-subtle)' : 'rgba(255, 255, 255, 0.03)',
-                  color: target === st ? '#ffffff' : 'var(--text-secondary)'
+                  fontWeight: 600,
+                  color: target === st ? '#ffffff' : 'var(--text-secondary)',
+                  background: target === st ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.04)',
+                  border: target === st ? '1px solid rgba(255, 255, 255, 0.3)' : '1px solid rgba(255, 255, 255, 0.1)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease'
                 }}
               >
                 {st}
@@ -225,8 +226,17 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
         </div>
 
         {/* Propagation Depth Control (5 cols) */}
-        <div style={{ gridColumn: 'span 5', display: 'flex', alignItems: 'center', gap: 12, padding: '8px 14px', background: 'rgba(15, 21, 33, 0.6)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-          <Sliders style={{ width: 14, height: 14, color: 'var(--accent)', flexShrink: 0 }} />
+        <div style={{ 
+          gridColumn: 'span 5', 
+          display: 'flex', 
+          alignItems: 'center', 
+          gap: 12,
+          padding: '8px 14px',
+          background: 'rgba(255, 255, 255, 0.03)',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
+          borderRadius: 12
+        }}>
+          <Sliders style={{ width: 15, height: 15, color: 'rgba(255, 255, 255, 0.8)', flexShrink: 0 }} />
           <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
             Depth:
           </span>
@@ -237,9 +247,9 @@ export const ImpactAnalyzer: React.FC<ImpactAnalyzerProps> = ({ onAnalyze = () =
             max="10"
             value={depth}
             onChange={(e) => setDepth(parseInt(e.target.value))}
-            style={{ flex: 1, accentColor: 'var(--accent)', cursor: 'pointer' }}
+            style={{ flex: 1, accentColor: 'rgba(255, 255, 255, 0.8)', cursor: 'pointer' }}
           />
-          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 8, background: 'var(--accent-subtle)', color: 'var(--accent)', minWidth: 54, textAlign: 'center' }}>
+          <span className="prize-badge" style={{ minWidth: 62, textAlign: 'center', justifyContent: 'center' }}>
             {depth} {depth === 1 ? 'Hop' : 'Hops'}
           </span>
         </div>

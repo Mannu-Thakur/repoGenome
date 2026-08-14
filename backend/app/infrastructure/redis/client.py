@@ -8,8 +8,10 @@ from app.core.config import settings
 
 _pool: Any = None
 
-def get_redis_pool() -> aioredis.ConnectionPool:
+def get_redis_pool() -> Any:
     global _pool
+    if aioredis is None:
+        return None
     if _pool is None:
         _pool = aioredis.ConnectionPool.from_url(
             settings.redis.url,
@@ -21,8 +23,11 @@ def get_redis_pool() -> aioredis.ConnectionPool:
         )
     return _pool
 
-def get_redis_client() -> aioredis.Redis:
-    return aioredis.Redis(connection_pool=get_redis_pool())
+def get_redis_client() -> Any:
+    pool = get_redis_pool()
+    if pool is None or aioredis is None:
+        return None
+    return aioredis.Redis(connection_pool=pool)
 
 async def close_redis_pool() -> None:
     global _pool
@@ -35,6 +40,8 @@ async def check_redis_health() -> tuple[bool, float]:
     start = time.monotonic()
     try:
         client = get_redis_client()
+        if not client:
+            return False, -1.0
         await client.ping()
         return True, (time.monotonic() - start) * 1000
     except Exception:

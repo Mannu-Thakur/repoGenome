@@ -2,7 +2,7 @@ import structlog
 from typing import List, Dict, Any, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from app.domain.models import Symbol
+from app.domain.models import Symbol, FileRecord
 
 logger = structlog.get_logger(__name__)
 
@@ -17,19 +17,23 @@ class CodeRetriever:
             return results
             
         try:
-            stmt = select(Symbol).where(Symbol.name.in_(symbols))
-            syms = list((await self.session.execute(stmt)).scalars().all())
-            for s in syms:
+            # Fixed: join FileRecord to get the actual file path instead of storing qualified_name as file_path
+            stmt = (
+                select(Symbol, FileRecord)
+                .join(FileRecord, Symbol.file_id == FileRecord.id, isouter=True)
+                .where(Symbol.name.in_(symbols))
+            )
+            rows = list((await self.session.execute(stmt)).all())
+            for s, f_rec in rows:
                 results.append({
                     "type": "symbol",
                     "name": s.name,
-                    "file_path": s.qualified_name,
+                    "file_path": f_rec.path if f_rec else s.qualified_name,  # Fixed: use actual file path
                     "line_start": s.start_line,
                     "line_end": s.end_line,
-                    "content": f"# Symbol {s.name} ({s.qualified_name})"
+                    "content": f"# {s.name} [{s.start_line}-{s.end_line}] in {f_rec.path if f_rec else s.qualified_name}"
                 })
         except Exception as e:
             logger.warning("Code retrieval error", error=str(e))
 
         return results
-

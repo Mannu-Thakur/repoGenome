@@ -3,6 +3,7 @@ from typing import List, Dict, Any, Optional
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from fastapi import HTTPException
 from app.infrastructure.postgres.repositories.symbol_repository import SymbolRepository
 from app.domain.models import RepositoryVersion, Symbol
 
@@ -31,7 +32,8 @@ class SymbolService:
                 "name": s.name,
                 "qualified_name": s.qualified_name,
                 "symbol_type": s.symbol_type.value if hasattr(s.symbol_type, 'value') else str(s.symbol_type),
-                "file_record_id": str(s.file_record_id)
+                "file_record_id": str(s.file_id),
+                "file_id": str(s.file_id)
             }
             for s in symbols
         ]
@@ -39,7 +41,7 @@ class SymbolService:
     async def get_symbol(self, repository_id: uuid.UUID, symbol_id: str) -> Dict[str, Any]:
         logger.info("Getting symbol", repository_id=str(repository_id), symbol_id=symbol_id)
         if not self.session:
-            return {}
+            raise HTTPException(status_code=404, detail="Symbol not found")
             
         try:
             sym_uuid = uuid.UUID(symbol_id)
@@ -51,8 +53,10 @@ class SymbolService:
                     "name": sym.name,
                     "qualified_name": sym.qualified_name,
                     "symbol_type": sym.symbol_type.value if hasattr(sym.symbol_type, 'value') else str(sym.symbol_type),
-                    "file_record_id": str(sym.file_record_id)
+                    "file_record_id": str(sym.file_id),
+                    "file_id": str(sym.file_id)
                 }
+            raise HTTPException(status_code=404, detail=f"Symbol '{symbol_id}' not found")
         except ValueError:
-            pass
-        return {}
+            raise HTTPException(status_code=422, detail=f"Invalid symbol ID format: '{symbol_id}'")
+

@@ -27,13 +27,19 @@ export const StatCard: React.FC<StatCardProps> = ({
 
   const colorStyles: Record<string, { badge: string; border: string; text: string }> = {
     indigo: { badge: 'rgba(139, 92, 246, 0.16)', border: 'rgba(139, 92, 246, 0.3)', text: '#a78bfa' },
+    purple: { badge: 'rgba(168, 85, 247, 0.16)', border: 'rgba(168, 85, 247, 0.3)', text: '#c084fc' },
     green: { badge: 'rgba(16, 185, 129, 0.16)', border: 'rgba(16, 185, 129, 0.3)', text: '#34d399' },
+    emerald: { badge: 'rgba(16, 185, 129, 0.16)', border: 'rgba(16, 185, 129, 0.3)', text: '#34d399' },
     red: { badge: 'rgba(244, 63, 94, 0.16)', border: 'rgba(244, 63, 94, 0.3)', text: '#fb7185' },
+    rose: { badge: 'rgba(244, 63, 94, 0.16)', border: 'rgba(244, 63, 94, 0.3)', text: '#fb7185' },
     yellow: { badge: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.3)', text: '#fbbf24' },
+    amber: { badge: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.3)', text: '#fbbf24' },
     blue: { badge: 'rgba(56, 189, 248, 0.16)', border: 'rgba(56, 189, 248, 0.3)', text: '#38bdf8' },
+    cyan: { badge: 'rgba(6, 182, 212, 0.16)', border: 'rgba(6, 182, 212, 0.3)', text: '#22d3ee' },
   };
 
-  const style = colorStyles[accentColor] || colorStyles.indigo;
+  const normalizedColor = (accentColor || '').toLowerCase().replace('var(--', '').replace(')', '');
+  const style = colorStyles[normalizedColor] || colorStyles[accentColor] || colorStyles.indigo;
 
   return (
     <div 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, FileCode2, Cpu, GitGraph, ShieldAlert, Trash2, AlertTriangle, X } from 'lucide-react';
+import { Plus, FileCode2, Cpu, GitGraph, ShieldAlert, Trash2, AlertTriangle, X, ExternalLink } from 'lucide-react';
 import useAppStore from '../store/useAppStore';
 import { listRepositories, deleteRepository } from '../api/repos';
 
@@ -20,40 +20,56 @@ const RepositoriesView: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
-  const fetchRepos = () => {
+  useEffect(() => {
+    let isMounted = true;
     setLoading(true);
     listRepositories()
       .then((data) => {
-        if (Array.isArray(data)) {
+        if (isMounted && Array.isArray(data)) {
           const mapped = data.map((r: any) => ({
             id: r.id,
             name: r.name,
-            url: r.url,
+            url: r.url || r.source_url || '',
             status: (r.stats && r.stats.symbols > 0) ? 'Indexed' : 'Connected',
             statusType: 'success',
-            date: r.created_at ? new Date(r.created_at).toLocaleDateString() : 'Recently',
+            date: (() => {
+              const raw = r.created_at || r.createdAt;
+              if (!raw) return 'Recently';
+              const parsed = new Date(raw);
+              return !isNaN(parsed.getTime()) ? parsed.toLocaleDateString() : 'Recently';
+            })(),
             commit: 'main',
             hash: r.id ? String(r.id).slice(0, 7) : 'head',
             stats: r.stats || { files: 0, symbols: 0, apis: 0, risks: 0 }
           }));
           setRepoList(mapped);
-          setRepositories(data as any);
+          setRepositories(data);
+          if (!activeRepository && data.length > 0) {
+            setActiveRepository(data[0]);
+          }
         }
       })
       .catch(() => {
-        setRepoList([]);
+        if (isMounted) setRepoList([]);
       })
       .finally(() => {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       });
-  };
-
-  useEffect(() => {
-    fetchRepos();
-  }, []);
+    return () => { isMounted = false; };
+  }, [setRepositories, setActiveRepository]);
 
   const handleSelectRepo = (repo: any) => {
-    setActiveRepository(repo);
+    // Look up the full raw API object from the store first; fall back to the mapped display object
+    const rawRepo = useAppStore.getState().repositories.find((r) => r.id === repo.id) || {
+      id: repo.id,
+      name: repo.name,
+      url: repo.url,
+      source_url: repo.url,
+      created_at: repo.date,
+      stats: repo.stats,
+      status: repo.status,
+    };
+    setActiveRepository(rawRepo);
     setActiveTab('graph-explorer');
   };
 
@@ -63,13 +79,15 @@ const RepositoriesView: React.FC = () => {
     try {
       await deleteRepository(repoToDelete.id);
       
-      const updatedList = repoList.filter((r) => r.id !== repoToDelete.id);
-      setRepoList(updatedList);
-      setRepositories(updatedList as any);
+      const updatedMappedList = repoList.filter((r) => r.id !== repoToDelete.id);
+      setRepoList(updatedMappedList);
+      
+      const rawRepos = useAppStore.getState().repositories.filter((r) => r.id !== repoToDelete.id);
+      setRepositories(rawRepos);
 
       // If active repo deleted, switch to first remaining
       if (activeRepository?.id === repoToDelete.id) {
-        setActiveRepository(updatedList.length > 0 ? updatedList[0] : null);
+        setActiveRepository(rawRepos.length > 0 ? rawRepos[0] : null);
       }
 
       setFeedbackMsg(`Repository "${repoToDelete.name}" was successfully disconnected.`);
@@ -84,10 +102,10 @@ const RepositoriesView: React.FC = () => {
   };
 
   const dynamicStats = [
-    { label: 'Connected Repos', value: String(repoList.length), icon: FileCode2, accentColor: 'var(--accent)', accentSubtle: 'var(--accent-subtle)' },
-    { label: 'Total Symbols', value: repoList.reduce((acc, r) => acc + (r.stats?.symbols || 0), 0).toLocaleString(), icon: Cpu, accentColor: 'var(--cyan)', accentSubtle: 'var(--cyan-subtle)' },
-    { label: 'Graph Nodes', value: repoList.reduce((acc, r) => acc + (r.stats?.files || 0), 0).toLocaleString(), icon: GitGraph, accentColor: 'var(--emerald)', accentSubtle: 'var(--emerald-subtle)' },
-    { label: 'Risk Hotspots', value: repoList.reduce((acc, r) => acc + (r.stats?.risks || 0), 0).toLocaleString(), icon: ShieldAlert, accentColor: 'var(--rose)', accentSubtle: 'var(--rose-subtle)' },
+    { label: 'Connected Repos', value: String(repoList.length), icon: FileCode2, accentColor: '#38bdf8' },
+    { label: 'Total Symbols', value: repoList.reduce((acc, r) => acc + (r.stats?.symbols || 0), 0).toLocaleString(), icon: Cpu, accentColor: '#c084fc' },
+    { label: 'Graph Nodes', value: repoList.reduce((acc, r) => acc + (r.stats?.files || 0), 0).toLocaleString(), icon: GitGraph, accentColor: '#34d399' },
+    { label: 'Risk Hotspots', value: repoList.reduce((acc, r) => acc + (r.stats?.risks || 0), 0).toLocaleString(), icon: ShieldAlert, accentColor: '#f43f5e' },
   ];
 
   const filteredRepos = repoList.filter((repo) => {
@@ -100,12 +118,26 @@ const RepositoriesView: React.FC = () => {
   return (
     <div style={{ width: '100%', maxWidth: 1280, margin: '0 auto', height: '100%', overflowY: 'auto', paddingRight: 4 }}>
       {/* Header */}
-      <div className="section-header animate-fade-in">
+      <div className="section-header animate-fade-in" style={{ marginBottom: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div className="section-header-left">
-          <h1 className="section-title">Repositories</h1>
-          <p className="section-subtitle">Manage connected codebases, graph indices, and disconnect unwanted repositories.</p>
+          <h1 className="section-title" style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em', margin: 0 }}>
+            Repositories
+          </h1>
+          <p className="section-subtitle" style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+            Manage connected codebases, graph indices, and dependency risks.
+          </p>
         </div>
-        <button className="btn-primary" onClick={() => setIsConnectModalOpen(true)}>
+        <button
+          className="neo-btn"
+          onClick={() => setIsConnectModalOpen(true)}
+          style={{
+            padding: '8px 18px',
+            fontSize: 13,
+            color: '#38bdf8',
+            background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(14, 165, 233, 0.12))',
+            borderColor: 'rgba(56, 189, 248, 0.3)'
+          }}
+        >
           <Plus style={{ width: 15, height: 15 }} />
           Connect Repository
         </button>
@@ -113,13 +145,28 @@ const RepositoriesView: React.FC = () => {
 
       {/* Feedback Toast */}
       {feedbackMsg && (
-        <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#34d399', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div
+          className="neo-card"
+          style={{
+            marginBottom: 16,
+            padding: '12px 16px',
+            background: 'rgba(16, 185, 129, 0.1)',
+            borderColor: 'rgba(16, 185, 129, 0.3)',
+            color: '#34d399',
+            fontSize: 13,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between'
+          }}
+        >
           <span>{feedbackMsg}</span>
-          <button onClick={() => setFeedbackMsg(null)} style={{ background: 'none', border: 'none', color: '#34d399', cursor: 'pointer' }}><X style={{ width: 14, height: 14 }} /></button>
+          <button onClick={() => setFeedbackMsg(null)} style={{ background: 'none', border: 'none', color: '#34d399', cursor: 'pointer' }}>
+            <X style={{ width: 14, height: 14 }} />
+          </button>
         </div>
       )}
 
-      {/* Stats grid */}
+      {/* Neumorphic Stats Grid */}
       <div className="stats-grid">
         {dynamicStats.map((stat, idx) => {
           const Icon = stat.icon;
@@ -138,22 +185,35 @@ const RepositoriesView: React.FC = () => {
               key={stat.label}
               onClick={handleStatClick}
               className={`stat-card animate-fade-in stagger-${idx + 1}`}
-              style={{ cursor: 'pointer', '--stat-accent': stat.accentColor, '--stat-accent-subtle': stat.accentSubtle } as React.CSSProperties}
+              style={{ cursor: 'pointer' }}
               title={`Click to view ${stat.label}`}
             >
-              <div style={{ position: 'relative' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                  <Icon style={{ width: 15, height: 15, color: stat.accentColor }} />
-                  <span className="stat-label" style={{ marginBottom: 0 }}>{stat.label}</span>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                  <div
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 8,
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: 'inset 1px 1px 3px rgba(0,0,0,0.4)'
+                    }}
+                  >
+                    <Icon style={{ width: 15, height: 15, color: stat.accentColor }} />
+                  </div>
+                  <span className="stat-label">{stat.label}</span>
                 </div>
-                <div className="stat-value">{stat.value}</div>
+                <div className="stat-value" style={{ color: 'var(--text-primary)' }}>{stat.value}</div>
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* Filter and Search Bar */}
+      {/* Sunken Neumorphic Search & Filter Bar */}
       <div className="filter-bar animate-fade-in stagger-3">
         <div className="search-input-wrap">
           <FileCode2 style={{ width: 15, height: 15, color: 'var(--text-muted)' }} />
@@ -186,7 +246,7 @@ const RepositoriesView: React.FC = () => {
         </div>
       </div>
 
-      {/* Connected repositories table */}
+      {/* Connected Repositories Table Card */}
       <div className="glass-table-wrap animate-fade-in stagger-4">
         <div className="glass-table-title">
           <h2>Connected Repositories</h2>
@@ -214,46 +274,52 @@ const RepositoriesView: React.FC = () => {
             <tbody>
               {filteredRepos.map((repo, idx) => (
                 <tr key={repo.id || idx}>
-                  <td className="cell-name">{repo.name}</td>
+                  <td className="cell-name" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <FileCode2 style={{ width: 15, height: 15, color: '#38bdf8' }} />
+                      <span>{repo.name}</span>
+                    </div>
+                  </td>
                   <td>
-                    <span className={`badge badge-${repo.statusType || 'success'}`}>
-                      <span className="badge-dot" />
+                    <span className="live-health-capsule">
+                      <span className="pulse-ring" />
                       {repo.status}
                     </span>
                   </td>
-                  <td>{repo.date}</td>
+                  <td style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{repo.date}</td>
                   <td>
-                    <span style={{ color: 'var(--text-secondary)' }}>{repo.commit}</span>
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>{repo.commit}</span>
                     {' '}
-                    <span className="cell-commit">({repo.hash})</span>
+                    <span style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-muted)' }}>({repo.hash})</span>
                   </td>
                   <td className="cell-actions" style={{ textAlign: 'right' }}>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
-                      <button 
-                        onClick={() => handleSelectRepo(repo)} 
-                        className="btn-ghost" 
-                        style={{ padding: '6px 12px', fontSize: 12 }}
+                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
+                      <button
+                        className="neo-btn"
+                        onClick={() => handleSelectRepo(repo)}
+                        style={{ color: '#38bdf8', padding: '5px 12px', fontSize: 12 }}
                       >
+                        <ExternalLink style={{ width: 12, height: 12 }} />
                         View Graph
                       </button>
-                      <button 
+                      <button
+                        className="neo-btn"
                         onClick={() => {
                           setActiveRepository(repo);
                           setActiveTab('risk-analysis');
-                        }} 
-                        className="btn-ghost" 
-                        style={{ padding: '6px 12px', fontSize: 12, color: 'var(--amber)' }}
+                        }}
+                        style={{ color: '#fbbf24', padding: '5px 12px', fontSize: 12 }}
                       >
                         Risks
                       </button>
-                      <button 
-                        onClick={() => setRepoToDelete(repo)} 
-                        className="btn-ghost" 
-                        style={{ padding: '6px 10px', fontSize: 12, color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.2)' }}
+                      <button
+                        className="neo-btn"
+                        onClick={() => setRepoToDelete(repo)}
+                        style={{ color: '#fb7185', padding: '5px 12px', fontSize: 12 }}
                         title={`Disconnect ${repo.name}`}
                       >
-                        <Trash2 style={{ width: 13, height: 13 }} />
-                        <span>Disconnect</span>
+                        <Trash2 style={{ width: 12, height: 12 }} />
+                        Disconnect
                       </button>
                     </div>
                   </td>
@@ -264,29 +330,66 @@ const RepositoriesView: React.FC = () => {
         )}
       </div>
 
-      {/* Disconnect Confirmation Modal */}
+      {/* Neumorphic Disconnect Confirmation Modal */}
       {repoToDelete && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ width: '100%', maxWidth: 440, background: 'var(--glass-bg)', border: '1px solid var(--glass-border-hover)', borderRadius: 'var(--radius-lg)', padding: 24, boxShadow: 'var(--glass-shadow-lg)' }} className="glass-panel animate-fade-in">
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(5, 10, 20, 0.75)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            zIndex: 999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 440,
+              background: '#1e2227',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderRadius: '16px',
+              padding: 24,
+              boxShadow: '8px 8px 30px rgba(0, 0, 0, 0.6), -4px -4px 16px rgba(255, 255, 255, 0.02)'
+            }}
+            className="animate-fade-in"
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-              <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f87171' }}>
+              <div
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: '12px',
+                  background: 'rgba(244, 63, 94, 0.1)',
+                  border: '1px solid rgba(244, 63, 94, 0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#fb7185',
+                  boxShadow: 'inset 2px 2px 4px rgba(0,0,0,0.4)'
+                }}
+              >
                 <AlertTriangle style={{ width: 20, height: 20 }} />
               </div>
               <div>
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Disconnect Repository</h3>
-                <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>This action will unindex the codebase</span>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Unindex codebase telemetry</span>
               </div>
             </div>
 
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: 20 }}>
-              Are you sure you want to disconnect <strong>"{repoToDelete.name}"</strong>? Its dependency graph, symbols, and risk telemetry will be removed from your active workspace.
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: 24 }}>
+              Are you sure you want to disconnect <strong>&quot;{repoToDelete.name}&quot;</strong>? Its dependency graph, AST symbols, and risk telemetry will be removed from your active workspace.
             </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
               <button
                 onClick={() => setRepoToDelete(null)}
                 disabled={isDeleting}
-                className="btn-ghost"
+                className="neo-btn"
                 style={{ padding: '8px 16px', fontSize: 13 }}
               >
                 Cancel
@@ -294,19 +397,13 @@ const RepositoriesView: React.FC = () => {
               <button
                 onClick={handleConfirmDelete}
                 disabled={isDeleting}
+                className="neo-btn"
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
                   padding: '8px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-                  color: '#ffffff',
-                  border: 'none',
                   fontSize: 13,
-                  fontWeight: 600,
-                  cursor: isDeleting ? 'not-allowed' : 'pointer',
-                  boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)'
+                  color: '#ffffff',
+                  background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                  borderColor: 'rgba(239, 68, 68, 0.4)'
                 }}
               >
                 {isDeleting ? 'Disconnecting...' : 'Confirm Disconnect'}

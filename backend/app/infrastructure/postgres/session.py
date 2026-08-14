@@ -70,10 +70,8 @@ async def dispose_engine() -> None:
 
 async def get_db():
     async with get_session_factory()() as session:
-        try:
-            yield session
-        finally:
-            await session.close()
+        yield session
+
 
 async def check_db_health() -> tuple[bool, float]:
     """Returns (is_healthy, latency_ms). Used by health endpoint."""
@@ -87,3 +85,9 @@ async def check_db_health() -> tuple[bool, float]:
     except Exception:
         return False, -1.0
 
+# Alias for background tasks that need to open their own DB sessions independently
+# Usage: async with AsyncSessionLocal() as session: ...
+class AsyncSessionLocal:
+    """Context manager alias for get_session_factory()()."""
+    def __aenter__(self): return get_session_factory()().__aenter__()
+    def __aexit__(self, *a): return get_session_factory()().__aexit__(*a)

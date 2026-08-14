@@ -3,13 +3,18 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.infrastructure.postgres.session import get_db
-from app.domain.models import RepositoryVersion, Symbol, Dependency, FileRecord
+from app.domain.models import Repository, RepositoryVersion, Symbol, Dependency, FileRecord
 
 router = APIRouter(prefix="/repositories/{repository_id}/graph", tags=["Graph"])
 
 @router.get("/summary")
 async def get_graph_summary(repository_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
-    version_stmt = select(RepositoryVersion.id).where(RepositoryVersion.repository_id == repository_id).order_by(RepositoryVersion.created_at.desc())
+    version_stmt = (
+        select(RepositoryVersion.id)
+        .join(Repository, RepositoryVersion.repository_id == Repository.id)
+        .where(RepositoryVersion.repository_id == repository_id, Repository.deleted_at.is_(None))
+        .order_by(RepositoryVersion.created_at.desc())
+    )
     version_id = (await db.execute(version_stmt)).scalars().first()
     
     if not version_id:
@@ -27,7 +32,12 @@ async def get_graph_summary(repository_id: uuid.UUID, db: AsyncSession = Depends
 
 @router.get("/nodes")
 async def get_graph_nodes(repository_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
-    version_stmt = select(RepositoryVersion.id).where(RepositoryVersion.repository_id == repository_id).order_by(RepositoryVersion.created_at.desc())
+    version_stmt = (
+        select(RepositoryVersion.id)
+        .join(Repository, RepositoryVersion.repository_id == Repository.id)
+        .where(RepositoryVersion.repository_id == repository_id, Repository.deleted_at.is_(None))
+        .order_by(RepositoryVersion.created_at.desc())
+    )
     version_id = (await db.execute(version_stmt)).scalars().first()
     
     if not version_id:
@@ -49,38 +59,49 @@ async def get_graph_nodes(repository_id: uuid.UUID, db: AsyncSession = Depends(g
 
     symbol_dict = {str(s.id): s for s in symbols}
 
-    edges = [
-        {
-            "id": str(d.id),
-            "source": str(d.source_symbol_id),
-            "target": str(d.target_symbol_id),
-            "type": d.relationship_type
-        }
-        for d in deps
-        if str(d.source_symbol_id) in symbol_dict and str(d.target_symbol_id) in symbol_dict
-    ]
+    from collections import defaultdict
+
+    incoming_map = defaultdict(list)
+    outgoing_map = defaultdict(list)
+
+    edges = []
+    for d in deps:
+        src_id = str(d.source_symbol_id)
+        tgt_id = str(d.target_symbol_id)
+        rel_type = d.relationship_type.value if hasattr(d.relationship_type, 'value') else str(d.relationship_type)
+
+        if src_id in symbol_dict and tgt_id in symbol_dict:
+            edges.append({
+                "id": str(d.id),
+                "source": src_id,
+                "target": tgt_id,
+                "type": rel_type
+            })
+            incoming_map[tgt_id].append({
+                "id": src_id,
+                "name": symbol_dict[src_id].name,
+                "type": rel_type
+            })
+            outgoing_map[src_id].append({
+                "id": tgt_id,  # Fixed: was src_id causing self-loop in NodeInspector
+                "name": symbol_dict[tgt_id].name,
+                "type": rel_type
+            })
 
     nodes = []
     for s in symbols:
         sid = str(s.id)
-        inc = [
-            {"id": str(d.source_symbol_id), "name": symbol_dict[str(d.source_symbol_id)].name if str(d.source_symbol_id) in symbol_dict else "Caller", "type": d.relationship_type}
-            for d in deps if str(d.target_symbol_id) == sid
-        ]
-        outg = [
-            {"id": str(d.target_symbol_id), "name": symbol_dict[str(d.target_symbol_id)].name if str(d.target_symbol_id) in symbol_dict else "Target", "type": d.relationship_type}
-            for d in deps if str(d.source_symbol_id) == sid
-        ]
-        
+        file_path = files_map.get(s.file_id, "") if s.file_id else ""
+
         nodes.append({
             "id": sid,
             "label": s.name,
             "name": s.name,
             "type": (s.symbol_type.value if hasattr(s.symbol_type, 'value') else str(s.symbol_type)).capitalize(),
-            "filePath": files_map.get(s.file_id, "backend/app"),
+            "filePath": file_path or f"src/{s.name.lower()}.py",
             "lineNumbers": f"{s.start_line}-{s.end_line}",
-            "incoming": inc,
-            "outgoing": outg
+            "incoming": incoming_map.get(sid, []),
+            "outgoing": outgoing_map.get(sid, [])
         })
 
     return {"nodes": nodes, "edges": edges}

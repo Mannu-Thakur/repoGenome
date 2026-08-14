@@ -46,31 +46,24 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       {/* Message List Area */}
       <div ref={messagesContainerRef} style={{ flex: 1, overflowY: 'auto', padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: 16 }}>
         {messages.length === 0 ? (
-          <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)', textAlign: 'center', padding: '24px 20px', gap: 14 }}>
-            {/* Glowing Glass Icon Sphere */}
+          <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)', textAlign: 'center', padding: '24px 20px', gap: 16 }}>
+            {/* Skeuomorphic Extruded Metallic Sphere Icon */}
             <div
+              className="skeuo-icon-plate"
               style={{
-                position: 'relative',
-                width: 56,
-                height: 56,
-                borderRadius: 'var(--radius-lg, 18px)',
-                background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(139, 92, 246, 0.15))',
-                border: '1px solid rgba(56, 189, 248, 0.35)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--accent)',
-                boxShadow: '0 0 30px rgba(56, 189, 248, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.25)',
-                backdropFilter: 'blur(20px)'
+                width: 64,
+                height: 64,
+                borderRadius: 22,
+                color: '#38bdf8'
               }}
             >
-              <Sparkles style={{ width: 24, height: 24 }} />
+              <Sparkles style={{ width: 28, height: 28 }} />
             </div>
             <div>
-              <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em' }}>
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em', textShadow: '0 1px 2px rgba(0,0,0,0.6)' }}>
                 RepoGenome AI
               </h3>
-              <p style={{ fontSize: 13, color: 'var(--text-tertiary)', margin: '4px 0 0 0', maxWidth: 400 }}>
+              <p style={{ fontSize: 13, color: 'var(--text-tertiary)', margin: '6px 0 0 0', maxWidth: 400, lineHeight: 1.5 }}>
                 Query codebase architecture, blast radius, or risk hotspots.
               </p>
             </div>
@@ -88,24 +81,20 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         {isTyping && (
           <div style={{ display: 'flex', justifyContent: 'flex-start', padding: '4px 0' }} className="animate-fade-in">
             <div
+              className="skeuo-slot"
               style={{
                 display: 'flex',
                 gap: 8,
                 alignItems: 'center',
-                background: 'var(--glass-bg)',
-                backdropFilter: 'blur(20px)',
-                WebkitBackdropFilter: 'blur(20px)',
-                padding: '10px 14px',
-                borderRadius: '6px 14px 14px 14px',
-                border: '1px solid var(--glass-border-hover)',
-                boxShadow: 'var(--glass-shadow), 0 0 16px rgba(16, 185, 129, 0.15)'
+                padding: '10px 16px',
+                borderRadius: '6px 16px 16px 16px'
               }}
             >
-              <Cpu style={{ width: 14, height: 14, color: 'var(--emerald)' }} />
+              <Cpu style={{ width: 14, height: 14, color: '#34d399' }} />
               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--emerald)', animation: 'pulse-glow 1.4s ease-in-out infinite' }} />
-                <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--emerald)', animation: 'pulse-glow 1.4s ease-in-out 0.2s infinite' }} />
-                <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--emerald)', animation: 'pulse-glow 1.4s ease-in-out 0.4s infinite' }} />
+                <span className="skeuo-led-lens skeuo-led-lens-active" style={{ width: 6, height: 6, animation: 'pulse-glow 1.4s ease-in-out infinite' }} />
+                <span className="skeuo-led-lens skeuo-led-lens-active" style={{ width: 6, height: 6, animation: 'pulse-glow 1.4s ease-in-out 0.2s infinite' }} />
+                <span className="skeuo-led-lens skeuo-led-lens-active" style={{ width: 6, height: 6, animation: 'pulse-glow 1.4s ease-in-out 0.4s infinite' }} />
               </div>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginLeft: 2, fontWeight: 500 }}>
                 Reasoning graph...
@@ -115,15 +104,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         )}
       </div>
 
-      {/* Glassmorphic Prompt Input Area */}
+      {/* Skeuomorphic Prompt Input Area */}
       <div
         style={{
-          padding: '12px 20px 16px 20px',
-          borderTop: '1px solid var(--glass-border)',
-          background: 'var(--glass-bg)',
-          backdropFilter: 'blur(24px) saturate(190%)',
-          WebkitBackdropFilter: 'blur(24px) saturate(190%)',
-          boxShadow: '0 -10px 30px -5px rgba(0, 0, 0, 0.25)'
+          padding: '16px 24px 20px 24px',
+          background: 'linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(10, 15, 22, 0.9) 100%)',
+          borderTop: '1px solid rgba(255, 255, 255, 0.04)'
         }}
       >
         {messages.length === 0 && (
@@ -131,51 +117,45 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         )}
         
         <form onSubmit={handleSubmit}>
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <div className="skeuo-input-container">
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about architecture, blast radius, or risks..."
               disabled={isTyping}
-              className="glass-input"
               style={{
                 width: '100%',
-                paddingLeft: 16,
-                paddingRight: 52,
-                paddingTop: 12,
-                paddingBottom: 12,
+                paddingLeft: 20,
+                paddingRight: 56,
+                paddingTop: 14,
+                paddingBottom: 14,
                 fontSize: 13,
-                borderRadius: 'var(--radius-md, 10px)',
-                background: 'var(--bg-base)',
-                border: '1px solid var(--glass-border-hover)',
-                color: 'var(--text-primary)',
-                boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.2)'
+                fontWeight: 500,
+                borderRadius: 9999,
+                background: 'transparent',
+                border: 'none',
+                color: '#ffffff',
+                outline: 'none',
+                transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
               }}
             />
             <button
               type="submit"
               disabled={!input.trim() || isTyping}
+              className={`skeuo-btn ${input.trim() ? 'skeuo-btn-primary' : ''}`}
               style={{
                 position: 'absolute',
                 right: 6,
-                width: 34,
-                height: 34,
-                borderRadius: 'var(--radius-sm, 7px)',
-                background: input.trim()
-                  ? 'linear-gradient(135deg, var(--accent), #0284c7)'
-                  : 'rgba(255, 255, 255, 0.06)',
-                color: input.trim() ? '#ffffff' : 'var(--text-muted)',
-                border: input.trim() ? '1px solid rgba(255, 255, 255, 0.3)' : '1px solid transparent',
+                width: 38,
+                height: 38,
+                borderRadius: 9999,
+                padding: 0,
                 cursor: input.trim() ? 'pointer' : 'not-allowed',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all var(--t-fast)',
-                boxShadow: input.trim() ? '0 4px 14px rgba(14, 165, 233, 0.45)' : 'none'
+                opacity: input.trim() ? 1 : 0.4
               }}
             >
-              <Send style={{ width: 14, height: 14 }} />
+              <Send style={{ width: 15, height: 15 }} />
             </button>
           </div>
         </form>

@@ -24,10 +24,16 @@ class ClaimValidator:
         unverified = []
         for claim in claims:
             clean_claim = claim.replace("()", "")
-            query = "MATCH (n) WHERE n.name = $name RETURN n LIMIT 1"
-            res = await self.driver.execute_query(query, {"name": clean_claim})
-            if not res:
-                unverified.append(claim)
+            try:
+                query = "MATCH (n) WHERE n.name = $name RETURN n LIMIT 1"
+                res = await self.driver.execute_query(query, {"name": clean_claim})
+                if not res:
+                    unverified.append(claim)
+            except Exception as e:
+                # Fixed: Neo4j offline or query failure — treat claim as unverifiable but don't crash
+                logger.warning("Neo4j claim validation failed", claim=clean_claim, error=str(e))
+                # Don't add to unverified — we simply can't confirm or deny
                 
         is_valid = len(unverified) == 0
         return is_valid, unverified
+

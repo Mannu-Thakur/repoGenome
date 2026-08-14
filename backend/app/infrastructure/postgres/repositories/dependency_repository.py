@@ -25,9 +25,11 @@ class DependencyRepository(BaseRepository[Dependency]):
         return list(result.scalars().all())
     
     async def list_by_target(self, target_qualified_name: str, version_id: UUID) -> list[Dependency]:
+        from app.domain.models import Symbol
         result = await self.session.execute(
             select(Dependency)
-            .where(Dependency.target_qualified_name == target_qualified_name)
+            .join(Symbol, Dependency.target_symbol_id == Symbol.id)
+            .where(Symbol.qualified_name == target_qualified_name)
             .where(Dependency.repository_version_id == version_id)
         )
         return list(result.scalars().all())

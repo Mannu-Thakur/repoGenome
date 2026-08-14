@@ -31,13 +31,32 @@ interface AppState {
   setWsConnected: (connected: boolean) => void;
 }
 
-const initialTheme = (localStorage.getItem('repogenome_theme') as ThemeMode) || 'three-color';
-const initialCollapsed = localStorage.getItem('repogenome_sidebar_collapsed') === 'true';
+const safeGetStorage = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const safeSetStorage = (key: string, value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or access errors
+  }
+};
+
+const initialTheme = (safeGetStorage('repogenome_theme') as ThemeMode) || 'three-color';
+const initialCollapsed = safeGetStorage('repogenome_sidebar_collapsed') === 'true';
 
 const applyTheme = (mode: ThemeMode) => {
-  document.documentElement.setAttribute('data-theme', mode);
-  const isDark = mode === 'dark' || mode === 'three-color' || mode === 'light-dark';
-  document.documentElement.classList.toggle('dark', isDark);
+  if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('data-theme', mode);
+    const isDark = mode === 'dark' || mode === 'three-color' || mode === 'light-dark';
+    document.documentElement.classList.toggle('dark', isDark);
+  }
 };
 
 applyTheme(initialTheme);
@@ -46,7 +65,7 @@ export const useAppStore = create<AppState>((set) => ({
   activeRepository: null,
   activeJob: null,
   repositories: [],
-  token: localStorage.getItem('token'),
+  token: safeGetStorage('token'),
   isConnectModalOpen: false,
   isMobileSidebarOpen: false,
   isSidebarCollapsed: initialCollapsed,
@@ -60,8 +79,7 @@ export const useAppStore = create<AppState>((set) => ({
   setActiveJob: (job) => set({ activeJob: job }),
   setRepositories: (repos) => set({ repositories: repos }),
   setToken: (token) => {
-    if (token) localStorage.setItem('token', token);
-    else localStorage.removeItem('token');
+    safeSetStorage('token', token);
     set({ token });
   },
   setIsConnectModalOpen: (isOpen) => set({ isConnectModalOpen: isOpen }),
@@ -69,12 +87,12 @@ export const useAppStore = create<AppState>((set) => ({
   toggleMobileSidebar: () => set((state) => ({ isMobileSidebarOpen: !state.isMobileSidebarOpen })),
   toggleSidebarCollapsed: () => set((state) => {
     const nextState = !state.isSidebarCollapsed;
-    localStorage.setItem('repogenome_sidebar_collapsed', String(nextState));
+    safeSetStorage('repogenome_sidebar_collapsed', String(nextState));
     return { isSidebarCollapsed: nextState };
   }),
   setActiveTab: (tab) => set({ activeTab: tab, isMobileSidebarOpen: false }),
   setThemeMode: (mode) => {
-    localStorage.setItem('repogenome_theme', mode);
+    safeSetStorage('repogenome_theme', mode);
     applyTheme(mode);
     set({ themeMode: mode });
   },

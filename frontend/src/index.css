@@ -52,9 +52,9 @@
 
   /* High-Legibility Typography Tokens */
   --text-primary: #ffffff;
-  --text-secondary: #f1f5f9;
-  --text-tertiary: #cbd5e1;
-  --text-muted: #94a3b8;
+  --text-secondary: #f8fafc;
+  --text-tertiary: #e2e8f0;
+  --text-muted: #cbd5e1;
 
   /* Radii & Timings */
   --radius-sm: 8px;
@@ -135,8 +135,15 @@ body {
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   letter-spacing: -0.015em;
   transition: background-color var(--t-base), color var(--t-base);
+}
+
+input::placeholder, textarea::placeholder {
+  color: #94a3b8 !important;
+  opacity: 1 !important;
+  font-weight: 500 !important;
 }
 
 code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
@@ -173,34 +180,34 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 .aurora-blob {
   position: absolute;
   border-radius: 50%;
-  filter: blur(100px);
-  opacity: 0.65;
+  filter: blur(90px);
+  opacity: 0.85;
   animation: float-aurora 20s ease-in-out infinite alternate;
 }
 
 .aurora-blob-1 {
-  top: -10%;
-  left: 15%;
-  width: 600px;
-  height: 600px;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.35) 0%, rgba(99, 102, 241, 0.18) 55%, transparent 75%);
+  top: -15%;
+  left: 10%;
+  width: 700px;
+  height: 700px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.45) 0%, rgba(99, 102, 241, 0.25) 55%, transparent 75%);
 }
 
 .aurora-blob-2 {
-  bottom: -15%;
-  right: 10%;
-  width: 700px;
-  height: 700px;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.32) 0%, rgba(236, 72, 153, 0.15) 55%, transparent 75%);
+  bottom: -20%;
+  right: 5%;
+  width: 800px;
+  height: 800px;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.42) 0%, rgba(236, 72, 153, 0.22) 55%, transparent 75%);
   animation-delay: -6s;
 }
 
 .aurora-blob-3 {
-  top: 40%;
-  left: 35%;
-  width: 550px;
-  height: 550px;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(56, 189, 248, 0.12) 55%, transparent 75%);
+  top: 35%;
+  left: 30%;
+  width: 650px;
+  height: 650px;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.38) 0%, rgba(56, 189, 248, 0.2) 55%, transparent 75%);
   animation-delay: -12s;
 }
 
@@ -263,47 +270,83 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   background: var(--glass-bg);
   backdrop-filter: blur(40px) saturate(210%);
   -webkit-backdrop-filter: blur(40px) saturate(210%);
-  border: 1px solid var(--glass-border);
+  border: none;
   border-radius: var(--radius-lg);
-  box-shadow: var(--glass-shadow-lg);
+  box-shadow: 0 20px 50px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   position: relative;
 }
 
 /* ===== NAVBAR ===== */
+/* ===== NEUMORPHIC NAVBAR & SOFT UI DESIGN SYSTEM ===== */
 .glass-navbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   height: 60px;
   padding: 0 24px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  border-bottom: 1px solid var(--glass-border);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: var(--bg-secondary, #1e2227);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
   position: relative;
   z-index: 50;
+}
+
+/* Breadcrumb Slash Divider */
+.nav-breadcrumb-slash {
+  color: rgba(255, 255, 255, 0.18);
+  font-size: 15px;
+  font-weight: 300;
+  margin: 0 4px;
+  user-select: none;
 }
 
 .logo-mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(139, 92, 246, 0.15));
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: var(--radius-md);
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+  width: 36px;
+  height: 36px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(139, 92, 246, 0.18));
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 12px;
+  box-shadow: 3px 3px 7px rgba(0, 0, 0, 0.35), -3px -3px 7px rgba(255, 255, 255, 0.03);
   transition: all var(--t-fast);
 }
 
 .logo-mark:hover {
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.3), rgba(139, 92, 246, 0.25));
-  border-color: var(--accent);
-  box-shadow: 0 0 20px rgba(56, 189, 248, 0.45);
-  transform: scale(1.04);
+  box-shadow: 4px 4px 10px rgba(56, 189, 248, 0.3), -3px -3px 7px rgba(255, 255, 255, 0.05);
+  transform: scale(1.03);
+}
+
+/* Neumorphic Extruded Soft Button */
+.neo-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--bg-tertiary, #24292e);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 3px 3px 7px rgba(0, 0, 0, 0.35), -3px -3px 7px rgba(255, 255, 255, 0.03);
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.neo-btn:hover {
+  color: var(--text-primary);
+  box-shadow: 4px 4px 10px rgba(0, 0, 0, 0.45), -4px -4px 10px rgba(255, 255, 255, 0.05);
+  transform: translateY(-1px);
+}
+
+.neo-btn:active, .neo-btn.active {
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.5), inset -2px -2px 5px rgba(255, 255, 255, 0.05);
+  transform: translateY(0);
 }
 
 /* ===== DROPDOWNS ===== */
@@ -311,25 +354,27 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
+  padding: 6px 12px;
+  background: var(--bg-tertiary, #24292e);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  color: var(--text-primary);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: all var(--t-fast);
+  box-shadow: 3px 3px 7px rgba(0, 0, 0, 0.35), -3px -3px 7px rgba(255, 255, 255, 0.03);
+  transition: all 0.15s ease;
   font-family: inherit;
-  backdrop-filter: blur(12px);
 }
 
 .dropdown-trigger:hover,
 .dropdown-trigger[aria-expanded="true"] {
-  background: var(--glass-bg-hover);
-  border-color: var(--glass-border-hover);
-  color: var(--text-primary);
-  box-shadow: 0 0 15px rgba(56, 189, 248, 0.2);
+  box-shadow: 4px 4px 10px rgba(0, 0, 0, 0.45), -4px -4px 10px rgba(255, 255, 255, 0.05);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.dropdown-trigger[aria-expanded="true"] {
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.5), inset -2px -2px 5px rgba(255, 255, 255, 0.05);
 }
 
 .dropdown-trigger .repo-icon {
@@ -339,23 +384,31 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  background: var(--emerald-subtle);
+  background: rgba(16, 185, 129, 0.15);
   border: 1px solid rgba(16, 185, 129, 0.3);
   flex-shrink: 0;
+}
+
+.dropdown-trigger .branch-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
 }
 
 .dropdown-menu {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  min-width: 250px;
-  background: var(--bg-surface-elevated);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
-  border: 1px solid var(--glass-border-hover);
-  border-radius: var(--radius-md);
-  box-shadow: var(--glass-shadow-lg), 0 0 25px rgba(0, 0, 0, 0.5);
-  padding: 6px;
+  min-width: 260px;
+  background: #1a1e22;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  box-shadow: 8px 8px 24px rgba(0, 0, 0, 0.6), -4px -4px 16px rgba(255, 255, 255, 0.02);
+  padding: 8px;
   z-index: 200;
   animation: dropdown-in 0.18s var(--ease-out);
 }
@@ -379,15 +432,15 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 }
 
 .dropdown-item:hover {
-  background: var(--glass-bg-hover);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
   transform: translateX(2px);
 }
 
 .dropdown-item.selected {
   color: var(--text-primary);
-  background: var(--glass-bg-active);
-  border: 1px solid var(--glass-border-hover);
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.3);
 }
 
 .dropdown-item .item-meta {
@@ -397,94 +450,149 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   font-family: 'JetBrains Mono', monospace;
 }
 
+/* ===== CENTRAL RECESSED NEUMORPHIC COMMAND SEARCH CAPSULE ===== */
+.cmd-search-capsule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 300px;
+  box-sizing: border-box;
+  padding: 7px 14px;
+  background: rgba(15, 18, 22, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 20px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.5), inset -3px -3px 6px rgba(255, 255, 255, 0.03);
+  transition: all 0.2s ease;
+}
+
+.cmd-search-capsule:hover {
+  color: var(--text-primary);
+  box-shadow: inset 4px 4px 8px rgba(0, 0, 0, 0.6), inset -4px -4px 8px rgba(255, 255, 255, 0.04);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.cmd-shortcut-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: monospace;
+  font-weight: 600;
+  box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3), -2px -2px 4px rgba(255, 255, 255, 0.02);
+}
+
 /* ===== THEME SWITCHER TOGGLE ===== */
 .theme-switcher-pill {
   display: inline-flex;
   align-items: center;
-  background: var(--glass-bg);
-  backdrop-filter: blur(16px);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-full);
+  background: rgba(15, 18, 22, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 20px;
   padding: 3px;
   gap: 3px;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.4), inset -2px -2px 5px rgba(255, 255, 255, 0.03);
 }
 
 .theme-toggle-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 11px;
-  border-radius: var(--radius-full);
-  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 16px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: all var(--t-fast);
+  transition: all 0.15s ease;
   font-family: inherit;
 }
 
 .theme-toggle-btn:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.05);
 }
 
 .theme-toggle-btn.active {
-  background: linear-gradient(135deg, var(--bg-light-dark), var(--bg-surface-elevated));
+  background: var(--bg-tertiary, #24292e);
   color: var(--text-primary);
-  border: 1px solid var(--glass-border-hover);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.35), -2px -2px 5px rgba(255, 255, 255, 0.04);
 }
 
-/* ===== STATUS & LIVE PILLS ===== */
-.status-pill {
+/* ===== STATUS & LIVE HEALTH CAPSULE ===== */
+.live-health-capsule {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 5px 12px;
-  background: var(--glass-bg-hover);
-  border: 1px solid var(--glass-border-hover);
-  border-radius: var(--radius-full);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  backdrop-filter: blur(12px);
-}
-
-.status-pill .pulse-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--emerald);
-  box-shadow: 0 0 8px var(--emerald);
-  animation: pulse-glow 1.8s ease-in-out infinite;
-}
-
-.live-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 11px;
-  border-radius: var(--radius-full);
-  background: var(--emerald-subtle);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 20px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.2);
   font-size: 11px;
   font-weight: 600;
-  color: var(--emerald);
-  letter-spacing: 0.02em;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 0 12px rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  box-shadow: inset 2px 2px 4px rgba(0, 0, 0, 0.4), inset -2px -2px 4px rgba(255, 255, 255, 0.02);
 }
 
-.live-chip .dot {
-  width: 7px;
-  height: 7px;
+.live-health-capsule .pulse-ring {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--emerald);
-  box-shadow: 0 0 8px var(--emerald);
-  animation: pulse-glow 1.8s ease-in-out infinite;
+  background: #34d399;
+  box-shadow: 0 0 10px #34d399;
+  position: relative;
+}
+
+.live-health-capsule .pulse-ring::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid #34d399;
+  animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.nav-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all var(--t-fast);
+}
+
+.nav-quick-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: var(--text-primary);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.2);
 }
 
 .icon-btn {
@@ -492,8 +600,8 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.05);
+  border: none;
   border-radius: var(--radius-md);
   color: var(--text-tertiary);
   font-size: 12px;
@@ -503,13 +611,13 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   font-family: inherit;
   text-decoration: none;
   backdrop-filter: blur(12px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
 
 .icon-btn:hover {
   color: var(--text-primary);
-  background: var(--glass-bg-hover);
-  border-color: var(--glass-border-hover);
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
 }
 
 /* ===== SIDEBAR ===== */
@@ -519,13 +627,13 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   background: var(--glass-bg);
   backdrop-filter: blur(36px) saturate(200%);
   -webkit-backdrop-filter: blur(36px) saturate(200%);
-  border-right: 1px solid var(--glass-border);
+  border-right: none;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   padding: 20px 14px;
   z-index: 40;
-  box-shadow: 4px 0 20px -2px rgba(0, 0, 0, 0.25);
+  box-shadow: 4px 0 25px rgba(0, 0, 0, 0.35);
   transition: width var(--t-base), padding var(--t-base);
 }
 
@@ -608,21 +716,25 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 
 .nav-item.active {
   color: var(--text-primary);
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(139, 92, 246, 0.1));
-  border-color: var(--glass-border-hover);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 
+    0 4px 18px rgba(0, 0, 0, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.15);
 }
 
 .nav-item.active::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 20%;
-  bottom: 20%;
+  top: 22%;
+  bottom: 22%;
   width: 3px;
-  background: linear-gradient(to bottom, var(--accent), var(--purple));
+  background: rgba(255, 255, 255, 0.95);
   border-radius: 0 4px 4px 0;
-  box-shadow: 0 0 10px var(--accent);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.6), 0 0 4px rgba(56, 189, 248, 0.8);
 }
 
 .nav-item .nav-icon {
@@ -766,27 +878,24 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 .stat-card {
   position: relative;
   overflow: hidden;
-  padding: 20px 22px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(36px) saturate(200%);
-  -webkit-backdrop-filter: blur(36px) saturate(200%);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
-  transition: all var(--t-base);
-  box-shadow: var(--glass-shadow);
+  padding: 22px 24px;
+  background: var(--bg-secondary, #1e2227);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 16px;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 5px 5px 12px rgba(0, 0, 0, 0.4), -5px -5px 12px rgba(255, 255, 255, 0.03);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   height: 100%;
   box-sizing: border-box;
-  min-height: 110px;
+  min-height: 115px;
 }
 
 .stat-card:hover {
-  background: var(--glass-bg-hover);
-  border-color: var(--glass-border-hover);
-  transform: translateY(-3px);
-  box-shadow: var(--glass-shadow-lg), 0 0 25px rgba(56, 189, 248, 0.2);
+  transform: translateY(-2px);
+  box-shadow: 6px 6px 16px rgba(0, 0, 0, 0.5), -6px -6px 16px rgba(255, 255, 255, 0.04);
+  border-color: rgba(56, 189, 248, 0.2);
 }
 
 .stat-label {
@@ -798,7 +907,7 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 }
 
 .stat-value {
-  font-size: 30px;
+  font-size: 32px;
   font-weight: 800;
   color: var(--text-primary);
   letter-spacing: -0.03em;
@@ -811,13 +920,12 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 16px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(24px);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
-  margin-bottom: 18px;
-  box-shadow: var(--glass-shadow);
+  padding: 12px 18px;
+  background: var(--bg-secondary, #1e2227);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 16px;
+  margin-bottom: 20px;
+  box-shadow: 5px 5px 14px rgba(0, 0, 0, 0.4), -5px -5px 14px rgba(255, 255, 255, 0.03);
 }
 
 .search-input-wrap {
@@ -826,16 +934,17 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   gap: 10px;
   flex: 1;
   max-width: 380px;
-  padding: 8px 14px;
-  background: var(--bg-base);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
-  transition: all var(--t-fast);
+  padding: 8px 16px;
+  background: rgba(15, 18, 22, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 20px;
+  box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.5), inset -3px -3px 6px rgba(255, 255, 255, 0.03);
+  transition: all 0.2s ease;
 }
 
 .search-input-wrap:focus-within {
-  border-color: var(--glass-border-hover);
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+  border-color: rgba(56, 189, 248, 0.3);
+  box-shadow: inset 4px 4px 8px rgba(0, 0, 0, 0.6), inset -4px -4px 8px rgba(255, 255, 255, 0.04);
 }
 
 .search-input-wrap input {
@@ -851,58 +960,60 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 .filter-tab-group {
   display: flex;
   align-items: center;
-  gap: 3px;
-  background: var(--bg-base);
+  gap: 4px;
+  background: rgba(15, 18, 22, 0.6);
   padding: 4px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.4), inset -2px -2px 5px rgba(255, 255, 255, 0.03);
 }
 
 .filter-tab {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
+  padding: 6px 16px;
+  border-radius: 16px;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--text-tertiary);
+  font-weight: 600;
+  color: var(--text-muted);
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: all var(--t-fast);
+  transition: all 0.15s ease;
   font-family: inherit;
 }
 
 .filter-tab:hover { color: var(--text-primary); }
 
 .filter-tab.active {
-  background: var(--bg-surface-elevated);
+  background: var(--bg-tertiary, #24292e);
   color: var(--text-primary);
-  border: 1px solid var(--glass-border-hover);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  border: none;
+  box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.35), -2px -2px 5px rgba(255, 255, 255, 0.04);
 }
 
-/* ===== GLASS TABLE ===== */
+/* ===== NEUMORPHIC TABLE ===== */
 .glass-table-wrap {
-  background: var(--glass-bg);
-  backdrop-filter: blur(24px);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
+  background: var(--bg-secondary, #1e2227);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 18px;
   overflow: hidden;
-  box-shadow: var(--glass-shadow);
+  box-shadow: 6px 6px 18px rgba(0, 0, 0, 0.45), -6px -6px 18px rgba(255, 255, 255, 0.03);
 }
 
 .glass-table-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 22px;
-  background: var(--bg-base);
-  border-bottom: 1px solid var(--glass-border);
+  padding: 18px 24px;
+  background: rgba(255, 255, 255, 0.015);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 }
 
 .glass-table-title h2 {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   color: var(--text-primary);
+  margin: 0;
+  letter-spacing: -0.01em;
 }
 
 .glass-table {
@@ -912,29 +1023,30 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 }
 
 .glass-table thead th {
-  padding: 12px 22px;
+  padding: 14px 24px;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-muted);
-  background: var(--bg-base);
-  border-bottom: 1px solid var(--glass-border);
+  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 }
 
 .glass-table tbody tr {
   transition: background var(--t-fast);
-  border-bottom: 1px solid var(--glass-border);
+  border-bottom: none;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.02);
 }
 
-.glass-table tbody tr:last-child { border-bottom: none; }
+.glass-table tbody tr:last-child { box-shadow: none; }
 
 .glass-table tbody tr:hover {
-  background: var(--glass-bg-hover);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .glass-table tbody td {
-  padding: 14px 22px;
+  padding: 16px 24px;
   font-size: 13px;
   color: var(--text-secondary);
 }
@@ -954,42 +1066,39 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 9999px;
   font-size: 11px;
   font-weight: 600;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(12px);
+  border: none !important;
 }
 
 .badge-success {
-  background: var(--emerald-subtle);
-  color: var(--emerald);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.15);
 }
 
 .badge-info {
-  background: var(--glass-bg-hover);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text-secondary);
-  border: 1px solid var(--glass-border-hover);
 }
 
 .badge-warning {
-  background: var(--amber-subtle);
-  color: var(--amber);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
 }
 
 .badge-danger {
-  background: var(--rose-subtle);
-  color: var(--rose);
-  border: 1px solid rgba(244, 63, 94, 0.3);
+  background: rgba(244, 63, 94, 0.15);
+  color: #fb7185;
 }
 
 .badge-purple {
-  background: var(--purple-subtle);
-  color: var(--purple);
-  border: 1px solid rgba(139, 92, 246, 0.3);
+  background: rgba(139, 92, 246, 0.15);
+  color: #c084fc;
 }
 
 .badge-dot {
@@ -1001,22 +1110,22 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 
 /* ===== INPUTS & SELECTS ===== */
 .glass-input {
-  background: var(--bg-base);
-  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.05);
+  border: none;
   color: var(--text-primary);
-  border-radius: var(--radius-md);
-  padding: 10px 14px;
+  border-radius: 12px;
+  padding: 10px 16px;
   font-size: 13px;
   outline: none;
   transition: all var(--t-fast);
   font-family: inherit;
   backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .glass-input:focus {
-  border-color: var(--glass-border-hover);
-  box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
-  background: var(--bg-base);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .glass-input::placeholder { color: var(--text-muted); }
@@ -1246,4 +1355,737 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   border-color: var(--glass-border-hover);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
+
+/* ===================================================
+   CLAYMORPHISM DESIGN SYSTEM (3D Tactile Puffy UI)
+   =================================================== */
+
+/* 1. Core Clay Container & Cards */
+.clay-card, .clay-panel {
+  background: linear-gradient(145deg, rgba(32, 40, 56, 0.92) 0%, rgba(20, 26, 38, 0.96) 100%);
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 
+    12px 18px 32px rgba(0, 0, 0, 0.5),
+    inset 4px 4px 8px rgba(255, 255, 255, 0.15),
+    inset -4px -4px 10px rgba(0, 0, 0, 0.55);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  overflow: hidden;
+}
+
+[data-theme="light"] .clay-card, [data-theme="light"] .clay-panel {
+  background: linear-gradient(145deg, #ffffff 0%, #edf2f7 100%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 
+    10px 16px 28px rgba(148, 163, 184, 0.35),
+    inset 4px 4px 8px rgba(255, 255, 255, 1),
+    inset -4px -4px 10px rgba(203, 213, 225, 0.6);
+}
+
+.clay-card:hover, .clay-panel:hover {
+  transform: translateY(-3px);
+  box-shadow: 
+    16px 24px 40px rgba(0, 0, 0, 0.6),
+    inset 5px 5px 10px rgba(255, 255, 255, 0.22),
+    inset -5px -5px 12px rgba(0, 0, 0, 0.65);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="light"] .clay-card:hover, [data-theme="light"] .clay-panel:hover {
+  box-shadow: 
+    14px 22px 36px rgba(148, 163, 184, 0.45),
+    inset 5px 5px 10px rgba(255, 255, 255, 1),
+    inset -5px -5px 12px rgba(148, 163, 184, 0.7);
+}
+
+/* 2. Clay Buttons (Puffy Tactile Buttons) */
+.clay-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 18px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, rgba(42, 54, 76, 0.95), rgba(26, 34, 48, 0.98));
+  color: var(--text-primary);
+  box-shadow: 
+    6px 10px 20px rgba(0, 0, 0, 0.42),
+    inset 3px 3px 6px rgba(255, 255, 255, 0.18),
+    inset -3px -3px 6px rgba(0, 0, 0, 0.5);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.clay-btn:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 
+    8px 14px 26px rgba(0, 0, 0, 0.55),
+    inset 4px 4px 8px rgba(255, 255, 255, 0.25),
+    inset -4px -4px 8px rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+}
+
+.clay-btn:active, .clay-btn.active {
+  transform: translateY(2px) scale(0.97);
+  box-shadow: 
+    inset 4px 4px 8px rgba(0, 0, 0, 0.6),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.12);
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.clay-btn-primary {
+  background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 
+    8px 14px 28px rgba(56, 189, 248, 0.45),
+    inset 3px 3px 8px rgba(255, 255, 255, 0.45),
+    inset -3px -3px 8px rgba(2, 132, 199, 0.7);
+}
+
+.clay-btn-primary:hover {
+  background: linear-gradient(135deg, #7dd3fc 0%, #0369a1 100%);
+  box-shadow: 
+    10px 18px 34px rgba(56, 189, 248, 0.6),
+    inset 4px 4px 10px rgba(255, 255, 255, 0.55),
+    inset -4px -4px 10px rgba(2, 132, 199, 0.8);
+}
+
+.clay-btn-primary:active {
+  transform: translateY(2px) scale(0.97);
+  box-shadow: 
+    inset 4px 4px 9px rgba(0, 0, 0, 0.5),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.3);
+}
+
+/* 3. Clay Inset Input & Cavities */
+.clay-input, .clay-inset {
+  background: rgba(12, 16, 24, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  box-shadow: 
+    inset 4px 4px 10px rgba(0, 0, 0, 0.7),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.08),
+    0 2px 4px rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+  transition: all 0.2s ease;
+}
+
+[data-theme="light"] .clay-input, [data-theme="light"] .clay-inset {
+  background: rgba(226, 232, 240, 0.75);
+  border: 1px solid rgba(203, 213, 225, 0.8);
+  box-shadow: 
+    inset 4px 4px 9px rgba(148, 163, 184, 0.5),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.9);
+}
+
+.clay-input:focus, .clay-inset:focus-within {
+  border-color: rgba(56, 189, 248, 0.6);
+  box-shadow: 
+    inset 4px 4px 10px rgba(0, 0, 0, 0.7),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.12),
+    0 0 18px rgba(56, 189, 248, 0.35);
+}
+
+/* 4. Clay Badges & Pill Chips */
+.clay-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 
+    4px 6px 14px rgba(0, 0, 0, 0.35),
+    inset 2px 2px 4px rgba(255, 255, 255, 0.25),
+    inset -2px -2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.clay-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  background: linear-gradient(135deg, rgba(36, 46, 64, 0.9), rgba(22, 28, 40, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-secondary);
+  box-shadow: 
+    4px 6px 14px rgba(0, 0, 0, 0.38),
+    inset 2px 2px 4px rgba(255, 255, 255, 0.15),
+    inset -2px -2px 4px rgba(0, 0, 0, 0.45);
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.clay-chip:hover {
+  transform: translateY(-2px);
+  color: #ffffff;
+  box-shadow: 
+    6px 10px 18px rgba(0, 0, 0, 0.48),
+    inset 3px 3px 6px rgba(255, 255, 255, 0.22),
+    inset -3px -3px 6px rgba(0, 0, 0, 0.55);
+}
+
+.clay-chip.active {
+  background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 
+    5px 8px 18px rgba(56, 189, 248, 0.45),
+    inset 2px 2px 5px rgba(255, 255, 255, 0.4),
+    inset -2px -2px 5px rgba(0, 0, 0, 0.4);
+}
+
+/* 5. Clay Sliders & Range Controls */
+.clay-slider-track {
+  background: rgba(10, 14, 22, 0.8);
+  border-radius: 12px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 
+    inset 3px 3px 8px rgba(0, 0, 0, 0.65),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.08);
+}
+
+/* 6. Clay Tree Nodes & List Cards */
+.clay-node-card {
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(28, 36, 50, 0.9), rgba(18, 24, 34, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 
+    5px 8px 18px rgba(0, 0, 0, 0.4),
+    inset 2px 2px 5px rgba(255, 255, 255, 0.15),
+    inset -3px -3px 6px rgba(0, 0, 0, 0.5);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.clay-node-card:hover {
+  transform: translateY(-2px) scale(1.005);
+  box-shadow: 
+    8px 12px 24px rgba(0, 0, 0, 0.5),
+    inset 3px 3px 6px rgba(255, 255, 255, 0.2),
+    inset -3px -3px 7px rgba(0, 0, 0, 0.55);
+}
+
+/* Puffy Soft Clay Glow Accents */
+.clay-glow-cyan {
+  box-shadow: 
+    8px 14px 28px rgba(56, 189, 248, 0.35),
+    inset 3px 3px 8px rgba(255, 255, 255, 0.3),
+    inset -3px -3px 8px rgba(0, 0, 0, 0.4);
+}
+
+.clay-glow-emerald {
+  box-shadow: 
+    8px 14px 28px rgba(52, 211, 153, 0.35),
+    inset 3px 3px 8px rgba(255, 255, 255, 0.3),
+    inset -3px -3px 8px rgba(0, 0, 0, 0.4);
+}
+
+.clay-glow-amber {
+  box-shadow: 
+    8px 14px 28px rgba(251, 191, 36, 0.35),
+    inset 3px 3px 8px rgba(255, 255, 255, 0.3),
+    inset -3px -3px 8px rgba(0, 0, 0, 0.4);
+}
+
+.clay-glow-rose {
+  box-shadow: 
+    8px 14px 28px rgba(251, 113, 133, 0.35),
+    inset 3px 3px 8px rgba(255, 255, 255, 0.3),
+    inset -3px -3px 8px rgba(0, 0, 0, 0.4);
+}
+
+.clay-glow-purple {
+  box-shadow: 
+    8px 14px 28px rgba(192, 132, 252, 0.35),
+    inset 3px 3px 8px rgba(255, 255, 255, 0.3),
+    inset -3px -3px 8px rgba(0, 0, 0, 0.4);
+}
+
+
+/* ===================================================
+   SKEUOMORPHIC & TACTILE UI DESIGN SYSTEM
+   ================================================= */
+
+/* Extruded Metallic Skeuomorphic Panel Container */
+.skeuo-panel {
+  background: linear-gradient(145deg, #18202a 0%, #0e131a 100%) !important;
+  border-radius: 24px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow: 
+    0 24px 60px -10px rgba(0, 0, 0, 0.75),
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.6) !important;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Extruded Skeuomorphic Card Plate */
+.skeuo-card {
+  background: linear-gradient(145deg, #182029 0%, #0f141b 100%) !important;
+  border-radius: 20px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 
+    6px 12px 28px rgba(0, 0, 0, 0.55),
+    -4px -4px 14px rgba(255, 255, 255, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.4) !important;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.skeuo-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 
+    8px 16px 36px rgba(0, 0, 0, 0.65),
+    -5px -5px 16px rgba(255, 255, 255, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+
+/* Debossed Tactile Recessed Slot */
+.skeuo-slot {
+  background: linear-gradient(145deg, #0b0f14 0%, #121821 100%) !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.04) !important;
+  box-shadow: 
+    inset 3px 3px 8px rgba(0, 0, 0, 0.7),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.04),
+    0 1px 0 rgba(255, 255, 255, 0.05) !important;
+  transition: all 0.2s ease !important;
+}
+
+.skeuo-slot:hover {
+  box-shadow: 
+    inset 4px 4px 10px rgba(0, 0, 0, 0.8),
+    inset -3px -3px 8px rgba(255, 255, 255, 0.05),
+    0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Extruded Metallic Icon Plate */
+.skeuo-icon-plate {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #222c38 0%, #141b24 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 
+    3px 3px 7px rgba(0, 0, 0, 0.45),
+    -2px -2px 5px rgba(255, 255, 255, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* Skeuomorphic Glossy 3D LED Lens */
+.skeuo-led-lens {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  position: relative;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 10px currentColor;
+}
+
+.skeuo-led-lens-active {
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #34d399 45%, #059669 100%);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.2), 0 0 12px #34d399, inset 0 -1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.skeuo-led-lens-warning {
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #fbbf24 45%, #d97706 100%);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.2), 0 0 12px #fbbf24, inset 0 -1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.skeuo-led-lens-danger {
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #fb7185 45%, #e11d48 100%);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.2), 0 0 12px #fb7185, inset 0 -1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* Skeuomorphic Extruded Status Badge */
+.skeuo-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: linear-gradient(145deg, #1b232e, #10161f);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 
+    3px 4px 10px rgba(0, 0, 0, 0.5),
+    -2px -2px 6px rgba(255, 255, 255, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: all 0.2s ease;
+}
+
+/* Skeuomorphic Extruded Button */
+.skeuo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: linear-gradient(145deg, #202b38, #131a23);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  box-shadow: 
+    4px 6px 14px rgba(0, 0, 0, 0.5),
+    -3px -3px 8px rgba(255, 255, 255, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.skeuo-btn:hover {
+  background: linear-gradient(145deg, #263344, #17202b);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 
+    5px 8px 18px rgba(0, 0, 0, 0.6),
+    -4px -4px 10px rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+.skeuo-btn:active, .skeuo-btn.pressed {
+  box-shadow: 
+    inset 3px 3px 6px rgba(0, 0, 0, 0.7),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.05),
+    0 1px 0 rgba(255, 255, 255, 0.05) !important;
+  transform: translateY(1px) !important;
+}
+
+/* Skeuomorphic Primary Glowing Extruded Button */
+.skeuo-btn-primary {
+  background: linear-gradient(145deg, #38bdf8, #0284c7) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 
+    4px 6px 16px rgba(2, 132, 199, 0.5),
+    -2px -2px 8px rgba(255, 255, 255, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+.skeuo-btn-primary:hover {
+  background: linear-gradient(145deg, #7dd3fc, #0369a1) !important;
+  box-shadow: 
+    6px 9px 22px rgba(2, 132, 199, 0.65),
+    -3px -3px 10px rgba(255, 255, 255, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
+}
+
+.skeuo-btn-primary:active {
+  box-shadow: 
+    inset 3px 3px 7px rgba(0, 0, 0, 0.6),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.2) !important;
+  transform: translateY(1px) !important;
+}
+
+/* Skeuomorphic Debossed Chat Input Container */
+.skeuo-input-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background: linear-gradient(145deg, #0d1218, #151d27);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 9999px;
+  box-shadow: 
+    inset 4px 4px 10px rgba(0, 0, 0, 0.8),
+    inset -3px -3px 8px rgba(255, 255, 255, 0.04),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.skeuo-input-container:focus-within {
+  border-color: rgba(56, 189, 248, 0.4);
+  box-shadow: 
+    inset 5px 5px 12px rgba(0, 0, 0, 0.85),
+    inset -3px -3px 8px rgba(255, 255, 255, 0.06),
+    0 0 20px rgba(56, 189, 248, 0.25);
+}
+
+/* Skeuomorphic Header Plate */
+.skeuo-header-plate {
+  padding: 14px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.005) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* ===================================================
+   PURE 100% GLASSMORPHISM DESIGN SYSTEM
+   (Ultra-Frosted Optical Glass with Prismatic Glow)
+   =================================================== */
+
+/* 1. Pure Frosted Glass Modal Panel Chassis */
+.pure-glass-card, .pure-glass-panel {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%), rgba(10, 15, 26, 0.42) !important;
+  backdrop-filter: blur(40px) saturate(210%) !important;
+  -webkit-backdrop-filter: blur(40px) saturate(210%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.5) !important;
+  border-radius: 20px !important;
+  box-shadow: 
+    0 30px 80px -10px rgba(0, 0, 0, 0.8),
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.3),
+    0 0 40px rgba(56, 189, 248, 0.15) !important;
+  position: relative;
+  overflow: hidden;
+}
+
+[data-theme="light"] .pure-glass-card, [data-theme="light"] .pure-glass-panel {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.4) 100%), rgba(240, 246, 252, 0.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 
+    0 25px 65px -10px rgba(148, 163, 184, 0.4),
+    inset 0 1px 2px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+/* 2. Glass Search Header Bar */
+.pure-glass-header {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+
+.pure-glass-header:focus-within {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.1) 0%, rgba(255, 255, 255, 0.02) 100%) !important;
+  border-bottom-color: rgba(56, 189, 248, 0.45) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 20px rgba(56, 189, 248, 0.15) !important;
+}
+
+/* 3. Glass Items & Selected States */
+.pure-glass-item {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  margin-bottom: 0;
+}
+
+.pure-glass-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.pure-glass-item-active, .pure-glass-item.active {
+  background: rgba(255, 255, 255, 0.11) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.5) !important;
+  box-shadow: 
+    0 6px 22px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.15) !important;
+}
+
+/* 4. Translucent Glass Badges & Icon Orbs */
+.pure-glass-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  color: var(--text-primary);
+}
+
+.pure-glass-icon-orb {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  flex-shrink: 0;
+}
+
+/* 5. Pure Glass Footer Floor */
+.pure-glass-footer {
+  background: rgba(0, 0, 0, 0.25) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+/* ===================================================
+   AWARD-WINNING GROUND-BREAKING CSS DESIGN SYSTEM
+   =================================================== */
+
+/* 1. Shimmer Beam Sweep Animation */
+@keyframes prizeShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes prizePulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 20px rgba(56, 189, 248, 0.15), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 35px rgba(56, 189, 248, 0.35), inset 0 1px 2px rgba(255, 255, 255, 0.6);
+  }
+}
+
+@keyframes prizeBeaconPulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7);
+  }
+  70% {
+    transform: scale(1.05);
+    box-shadow: 0 0 0 8px rgba(56, 189, 248, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+  }
+}
+
+/* 2. Prize Glass Panel Chassis */
+.prize-glass-panel {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 100%), rgba(12, 18, 30, 0.45);
+  backdrop-filter: blur(40px) saturate(220%);
+  -webkit-backdrop-filter: blur(40px) saturate(220%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 20px;
+  box-shadow: 
+    0 30px 70px -10px rgba(0, 0, 0, 0.75),
+    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.25);
+  position: relative;
+  overflow: hidden;
+}
+
+/* 3. Prize Shimmer Card */
+.prize-shimmer-card {
+  position: relative;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  overflow: hidden;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.prize-shimmer-card:hover {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.03) 100%);
+  background-size: 200% 100%;
+  animation: prizeShimmer 2.5s infinite linear;
+  border-color: rgba(255, 255, 255, 0.24);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+}
+
+/* 4. Prize Metallic Gradient Text */
+.prize-text-gradient {
+  background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 50%, #94a3b8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.prize-text-glow {
+  color: #ffffff;
+  text-shadow: 0 0 16px rgba(56, 189, 248, 0.6), 0 0 32px rgba(56, 189, 248, 0.3);
+}
+
+/* 5. Prize Tactile Glass Button */
+.prize-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 
+    0 4px 16px rgba(0, 0, 0, 0.3),
+    inset 0 1px 1px rgba(255, 255, 255, 0.5),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.prize-btn:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.08) 100%);
+  border-color: rgba(255, 255, 255, 0.35);
+  transform: translateY(-1px);
+  box-shadow: 
+    0 8px 24px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.6);
+}
+
+.prize-btn:active {
+  transform: translateY(1px);
+  box-shadow: 
+    0 2px 8px rgba(0, 0, 0, 0.4),
+    inset 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* 6. Prize Luminous Beacon Pill Badge */
+.prize-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.3), 0 4px 12px rgba(0, 0, 0, 0.2);
+  color: #ffffff;
+}
+
+.prize-beacon-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+  animation: prizeBeaconPulse 2s infinite ease-in-out;
+}
+
+
 

@@ -1,7 +1,11 @@
 """Python analyzer."""
 from typing import Any
-import tree_sitter
-import tree_sitter_python
+try:
+    import tree_sitter
+    import tree_sitter_python
+except ImportError:
+    tree_sitter = None  # type: ignore
+    tree_sitter_python = None  # type: ignore
 
 from app.analysis.parser.base import LanguageAnalyzer
 from app.analysis.parser.registry import register_analyzer
@@ -18,10 +22,17 @@ from app.analysis.symbols.models import (
 @register_analyzer("python")
 class PythonAnalyzer(LanguageAnalyzer):
     def __init__(self) -> None:
-        self.lang = tree_sitter.Language(tree_sitter_python.language())
-        self.parser = tree_sitter.Parser(self.lang)
+        if tree_sitter and tree_sitter_python:
+            self.lang = tree_sitter.Language(tree_sitter_python.language())
+            self.parser = tree_sitter.Parser(self.lang)
+        else:
+            self.lang = None
+            self.parser = None
 
     def parse(self, source_code: str, file_path: str) -> Any:
+        # Guard against missing tree-sitter-python binary
+        if self.parser is None:
+            return None
         return self.parser.parse(bytes(source_code, "utf8"))
 
     def _get_location(self, node: Any) -> Location:

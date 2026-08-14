@@ -14,7 +14,7 @@ const getStyles = (variant: Variant = 'gray') => {
   const styles = {
     low: 'badge-success',
     medium: 'badge-warning',
-    high: 'badge-warning',
+    high: 'badge-danger',
     critical: 'badge-danger',
     blue: 'badge-info',
     indigo: 'badge-purple',

@@ -16,13 +16,27 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
   highlightLines,
   startLine = 1 
 }) => {
-  const [copied, setCopied] = useState(false);
-  const lines = code.split('\n');
+  const [copied, setCopied] = useState<boolean>(false);
+  const safeCode = code || '';
+  const lines = safeCode.split('\n');
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(safeCode);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = safeCode;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore copy error
+    }
   };
 
   return (

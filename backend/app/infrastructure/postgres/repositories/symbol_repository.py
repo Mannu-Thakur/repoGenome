@@ -41,7 +41,7 @@ class SymbolRepository(BaseRepository[Symbol]):
     
     async def list_by_file(self, file_id: UUID) -> list[Symbol]:
         result = await self.session.execute(
-            select(Symbol).where(Symbol.file_record_id == file_id)
+            select(Symbol).where(Symbol.file_id == file_id)
         )
         return list(result.scalars().all())
     
@@ -61,6 +61,7 @@ class SymbolRepository(BaseRepository[Symbol]):
         )
         counts = {}
         for row in result.all():
-            stype = row.symbol_type.value if hasattr(row.symbol_type, 'value') else str(row.symbol_type)
-            counts[stype] = row.count
+            stype = row[0].value if hasattr(row[0], 'value') else str(row[0])
+            # Fixed: row[1] gets the integer count; row.count would return a built-in method object
+            counts[stype] = row[1]
         return counts

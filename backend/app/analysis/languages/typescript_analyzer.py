@@ -29,6 +29,8 @@ class TypescriptAnalyzer(LanguageAnalyzer):
             self.parser = None
 
     def parse(self, source_code: str, file_path: str) -> Any:
+        if self.parser is None:
+            return None
         return self.parser.parse(bytes(source_code, "utf8"))
 
     def _get_location(self, node: Any) -> Location:

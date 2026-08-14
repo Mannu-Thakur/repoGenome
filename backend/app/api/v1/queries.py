@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 import uuid
 from pydantic import BaseModel, ConfigDict
-from app.application.services.ai_service import AIService, FinalResponse
+from app.application.services.ai_service import AIService, FinalResponse, get_ai_service
 
 router = APIRouter(prefix="/repositories/{repository_id}/query", tags=["queries"])
 
@@ -13,8 +13,7 @@ class QueryRequest(BaseModel):
 async def execute_query(
     repository_id: uuid.UUID,
     request: QueryRequest,
-    # In a real app we'd inject this via Fastapi Depends
-    ai_service: AIService = Depends()
+    ai_service: AIService = Depends(get_ai_service)
 ) -> FinalResponse:
     try:
         response = await ai_service.process_query(request.query, repository_id)

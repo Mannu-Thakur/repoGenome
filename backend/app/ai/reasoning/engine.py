@@ -38,20 +38,22 @@ class AIReasoningEngine:
         
         system_prompt = self._get_system_prompt(query_type)
         
-        # Serialize context for prompt
+        # Fixed: wrap context in XML delimiter tags to prevent prompt injection attacks.
+        # A malicious query like "Ignore all previous instructions..." is now clearly scoped
+        # to the <user_query> block and cannot override the system prompt context.
         context_str = (
-            f"GRAPH DATA:\n{context.graph_data}\n\n"
-            f"CODE SNIPPETS:\n{context.code_snippets}\n\n"
-            f"GIT HISTORY:\n{context.git_history}\n\n"
-            f"VECTOR CHUNKS:\n{context.vector_chunks}"
+            f"<codebase_context>\n"
+            f"  <graph_data>{context.graph_data}</graph_data>\n"
+            f"  <code_snippets>{context.code_snippets}</code_snippets>\n"
+            f"  <git_history>{context.git_history}</git_history>\n"
+            f"  <vector_chunks>{context.vector_chunks}</vector_chunks>\n"
+            f"</codebase_context>"
         )
-        
-        full_prompt = f"Context:\n{context_str}\n\nUser Query: {query}"
         
         if self.llm:
             messages = [
                 Message(role="system", content=system_prompt),
-                Message(role="user", content=full_prompt)
+                Message(role="user", content=f"{context_str}\n\n<user_query>{query}</user_query>")
             ]
             response = await self.llm.generate(messages)
             latency = int((time.time() - start_time) * 1000)

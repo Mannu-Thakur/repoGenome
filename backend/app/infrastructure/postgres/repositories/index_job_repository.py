@@ -25,34 +25,31 @@ class IndexJobRepository(BaseRepository[IndexJob]):
             trigger=trigger,
             commit_sha=commit_sha,
             base_commit_sha=base_commit_sha,
-            status=JobStatus.PENDING
+            status=JobStatus.QUEUED
         )
     
     async def get_active_job(self, repository_id: UUID) -> IndexJob | None:
+        active_statuses = [
+            JobStatus.QUEUED, JobStatus.CLONING, JobStatus.PARSING, JobStatus.ANALYZING,
+            JobStatus.BUILDING_GRAPH, JobStatus.ANALYZING_RISKS, JobStatus.BUILDING_INDEX
+        ]
         result = await self.session.execute(
             select(IndexJob)
             .where(IndexJob.repository_id == repository_id)
-            .where(IndexJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]))
+            .where(IndexJob.status.in_(active_statuses))
         )
         return result.scalar_one_or_none()
     
     async def transition_status(self, job_id: UUID, new_status: JobStatus) -> IndexJob:
         job = await self.get_by_id_or_raise(job_id)
+        from app.domain.enums.job_status import VALID_TRANSITIONS
         
-        # Define VALID_TRANSITIONS logic (assuming enums mapped correctly)
-        VALID_TRANSITIONS = {
-            JobStatus.PENDING: [JobStatus.RUNNING, JobStatus.CANCELLED, JobStatus.FAILED],
-            JobStatus.RUNNING: [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED],
-            JobStatus.COMPLETED: [],
-            JobStatus.FAILED: [],
-            JobStatus.CANCELLED: []
-        }
-        
-        if new_status not in VALID_TRANSITIONS[job.status]:
+        allowed = VALID_TRANSITIONS.get(job.status, set())
+        if new_status not in allowed and new_status != job.status:
             raise ConflictError(f"Cannot transition job from {job.status} to {new_status}")
             
         values_to_update = {"status": new_status}
-        if new_status == JobStatus.RUNNING:
+        if new_status in [JobStatus.CLONING, JobStatus.PARSING, JobStatus.ANALYZING]:
             values_to_update["started_at"] = datetime.now(timezone.utc)
         elif new_status in [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED]:
             values_to_update["completed_at"] = datetime.now(timezone.utc)

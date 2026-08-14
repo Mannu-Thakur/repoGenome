@@ -61,6 +61,11 @@ export const ChurnComplexityChart: React.FC<ChurnComplexityChartProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.scale(dpr, dpr);
+
     const isLight = themeMode === 'light';
 
     // Clear canvas
@@ -162,8 +167,14 @@ export const ChurnComplexityChart: React.FC<ChurnComplexityChartProps> = ({
     if (!onPointClick || !canvasRef.current) return;
     
     const rect = canvasRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    // Fixed: multiply by devicePixelRatio because the canvas draw coordinates
+    // are DPR-scaled but getBoundingClientRect() returns CSS pixel dims.
+    // Without this, clicks miss dots by (dpr-1) * offset on HiDPI/Retina screens.
+    const dpr = window.devicePixelRatio || 1;
+    const scaleX = (width * dpr) / rect.width;
+    const scaleY = (height * dpr) / rect.height;
+    const x = ((e.clientX - rect.left) * scaleX) / dpr;
+    const y = ((e.clientY - rect.top) * scaleY) / dpr;
     
     const padding = 45;
     const chartWidth = width - padding * 2;
@@ -171,8 +182,8 @@ export const ChurnComplexityChart: React.FC<ChurnComplexityChartProps> = ({
     const maxChurn = Math.max(...chartData.map(d => d.churn), 10);
     const maxComplexity = Math.max(...chartData.map(d => d.complexity), 10);
     
-    let closest = null;
-    let minDist = 15;
+    let closest: FileMetric | null = null;
+    let minDist = 20; // Increased hitbox radius from 15 → 20px for better usability
     
     chartData.forEach(point => {
       const px = padding + (point.churn / maxChurn) * chartWidth;
@@ -198,20 +209,22 @@ export const ChurnComplexityChart: React.FC<ChurnComplexityChartProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', background: 'var(--glass-bg)', padding: 2, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
+          <div style={{ display: 'flex', background: 'rgba(0, 0, 0, 0.35)', padding: 3, borderRadius: 9999, border: 'none', boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.3)' }}>
             {(['30d', '90d', '1y'] as const).map((p) => (
               <button
                 key={p}
                 onClick={() => setPeriod(p)}
                 style={{
-                  padding: '3px 8px',
-                  borderRadius: 'var(--radius-sm)',
+                  padding: '4px 12px',
+                  borderRadius: 9999,
                   fontSize: 11,
                   fontWeight: 600,
                   border: 'none',
                   cursor: 'pointer',
-                  background: period === p ? 'var(--accent-subtle)' : 'transparent',
-                  color: period === p ? 'var(--accent-hover)' : 'var(--text-tertiary)'
+                  transition: 'all 0.2s',
+                  background: period === p ? 'linear-gradient(135deg, #38bdf8, #0284c7)' : 'transparent',
+                  color: period === p ? '#ffffff' : 'var(--text-tertiary)',
+                  boxShadow: period === p ? '0 0 14px rgba(56, 189, 248, 0.4)' : 'none'
                 }}
               >
                 {p}
@@ -221,8 +234,18 @@ export const ChurnComplexityChart: React.FC<ChurnComplexityChartProps> = ({
 
           <button
             onClick={() => setRiskOnly(!riskOnly)}
-            className={`btn-ghost ${riskOnly ? 'active' : ''}`}
-            style={{ fontSize: 11, padding: '4px 8px', color: riskOnly ? '#fb7185' : 'inherit' }}
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              padding: '6px 14px',
+              borderRadius: 9999,
+              border: 'none',
+              cursor: 'pointer',
+              transition: 'all 0.2s',
+              background: riskOnly ? 'rgba(244, 63, 94, 0.2)' : 'rgba(255, 255, 255, 0.05)',
+              color: riskOnly ? '#fb7185' : 'var(--text-secondary)',
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)'
+            }}
           >
             {riskOnly ? 'High Risk Only' : 'Show All'}
           </button>

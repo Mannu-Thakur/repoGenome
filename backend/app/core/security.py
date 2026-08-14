@@ -116,5 +116,13 @@ def validate_archive_member(member_path: str, extraction_root: str) -> None:
         raise ArchiveSecurityError("Invalid path traversal detected")
         
     target_path = os.path.abspath(os.path.join(extraction_root, member_path))
-    if not target_path.startswith(os.path.abspath(extraction_root)):
+    base_path = os.path.abspath(extraction_root)
+    # Use commonpath to guard against sibling-prefix attacks like /tmp/target_evil
+    # bypassing a simple startswith('/tmp/target') check
+    try:
+        if os.path.commonpath([target_path, base_path]) != base_path:
+            raise ArchiveSecurityError("Path extracts outside target directory")
+    except ValueError:
+        # commonpath raises ValueError on Windows when paths are on different drives
         raise ArchiveSecurityError("Path extracts outside target directory")
+

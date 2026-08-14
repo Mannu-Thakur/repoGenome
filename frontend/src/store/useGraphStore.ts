@@ -41,7 +41,13 @@ export const useGraphStore = create<GraphState>((set) => ({
   setNodesAndEdges: (nodes, edges) => set({ nodes, edges }),
   setSelectedNode: (id) => set({ selectedNode: id }),
   setHoveredNode: (id) => set({ hoveredNode: id }),
-  setFilters: (filters) => set((state) => ({ filters: { ...state.filters, ...filters } })),
+  setFilters: (filters) => set((state) => ({
+    filters: {
+      ...state.filters,
+      ...filters,
+      nodeLabels: filters.nodeLabels ? [...filters.nodeLabels] : state.filters.nodeLabels
+    }
+  })),
   setSearchQuery: (query) => set({ searchQuery: query }),
   setPathSource: (id) => set({ pathSource: id }),
   setPathTarget: (id) => set({ pathTarget: id })

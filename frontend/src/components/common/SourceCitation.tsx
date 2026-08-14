@@ -19,7 +19,8 @@ export const SourceCitation: React.FC<SourceCitationProps> = ({ filePath, startL
     ? `${filePath}:${startLine}`
     : filePath;
 
-  const ext = filePath.split('.').pop()?.toLowerCase() || '';
+  const safePath = filePath || 'src/file.ts';
+  const ext = safePath.split('.').pop()?.toLowerCase() || '';
   const detectedLang = ext === 'py' ? 'python' : (ext === 'java' ? 'java' : (ext === 'go' ? 'go' : (ext === 'cpp' || ext === 'h' ? 'cpp' : (ext === 'json' ? 'json' : (ext === 'css' ? 'css' : 'typescript')))));
 
   return (

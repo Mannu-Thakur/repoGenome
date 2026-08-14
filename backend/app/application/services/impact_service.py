@@ -36,9 +36,28 @@ class ImpactService:
             version_id = v_result.scalars().first()
 
             if version_id:
-                sym_stmt = select(Symbol).where(Symbol.repository_version_id == version_id)
-                sym_stmt = sym_stmt.where(Symbol.name.ilike(f"%{target_name}%"))
-                symbols = list((await self.session.execute(sym_stmt.limit(12))).scalars().all())
+                # First attempt: try to match by UUID (when caller passes node.id from graph)
+                try:
+                    target_uuid = uuid.UUID(target_name)
+                    sym_stmt = select(Symbol).where(
+                        Symbol.repository_version_id == version_id,
+                        Symbol.id == target_uuid
+                    )
+                    symbols = list((await self.session.execute(sym_stmt.limit(12))).scalars().all())
+                except (ValueError, AttributeError):
+                    target_uuid = None
+
+                # Second attempt: name ILIKE search when not a UUID or UUID lookup returned nothing
+                if not symbols:
+                    sym_stmt = select(Symbol).where(Symbol.repository_version_id == version_id)
+                    sym_stmt = sym_stmt.where(Symbol.name.ilike(f"%{target_name}%"))
+                    symbols = list((await self.session.execute(sym_stmt.limit(12))).scalars().all())
+
+                file_ids = list(set([s.file_id for s in symbols if s.file_id]))
+                if file_ids:
+                    from app.domain.models import FileRecord
+                    file_recs = list((await self.session.execute(select(FileRecord).where(FileRecord.id.in_(file_ids)))).scalars().all())
+                    files_map = {f.id: f.path for f in file_recs}
 
         affected_components = []
         affected_tests = []
@@ -47,6 +66,7 @@ class ImpactService:
             for i, s in enumerate(symbols):
                 st_val = s.symbol_type.value if hasattr(s.symbol_type, 'value') else str(s.symbol_type)
                 st_type = 'api' if any(k in st_val.lower() for k in ['route', 'handler', 'api', 'endpoint']) else ('service' if any(k in st_val.lower() for k in ['class', 'service', 'controller']) else ('database' if 'model' in st_val.lower() else 'file'))
+                real_path = files_map.get(s.file_id) if s.file_id else None
                 
                 affected_components.append({
                     "id": str(s.id),
@@ -55,7 +75,7 @@ class ImpactService:
                     "type": st_type,
                     "confidence": "high" if i < 3 else "medium",
                     "depth": min(depth, (i % depth) + 1),
-                    "filePath": f"src/{st_type}s/{s.name.lower()}.py"
+                    "filePath": real_path or f"src/{st_type}s/{s.name.lower()}.py"
                 })
 
             affected_tests = [

@@ -14,7 +14,8 @@ export const sendMessage = (sessionId: string, message: string, repoId?: string)
 
 export const askQuestion = async (repoId: string, question: QueryRequest): Promise<QueryResponse> => {
   const session = await createChatSession(repoId);
-  const response = await sendMessage(session.id || (session as any).session_id, question.query);
+  const sessionId = session?.id || session?.session_id;
+  const response = await sendMessage(sessionId!, question.query, repoId);
   return {
     answer: response.answer || 'No response generated.',
     citations: response.citations || [],

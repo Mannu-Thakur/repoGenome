@@ -16,6 +16,7 @@ class CloneManager:
     
     async def shallow_clone(self, url: str, branch: str = 'HEAD', depth: int | None = None) -> Path:
         """Clone a repository shallowly. Returns workspace path."""
+        import asyncio
         validate_repository_url(url)  # SSRF check before ANY network call
         depth = depth or settings.workers.shallow_clone_depth
         workspace = Path(tempfile.mkdtemp(dir=self.workspace_root))
@@ -30,10 +31,14 @@ class CloneManager:
                 url,
                 str(workspace / 'repo'),
             ]
-            result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=300,
-                env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'},  # prevent interactive prompts
-            )
+            
+            def _run_cmd():
+                return subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=300,
+                    env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'},  # prevent interactive prompts
+                )
+
+            result = await asyncio.to_thread(_run_cmd)
             if result.returncode != 0:
                 shutil.rmtree(workspace, ignore_errors=True)
                 raise AnalysisError(f'Git clone failed: {result.stderr[:500]}')
@@ -44,10 +49,13 @@ class CloneManager:
     
     async def fetch_incremental(self, workspace: Path, since_sha: str) -> None:
         """Deepen clone to include commits since_sha."""
-        result = subprocess.run(
-            ['git', 'fetch', '--shallow-since', since_sha],
-            cwd=str(workspace), capture_output=True, text=True, timeout=120,
-        )
+        import asyncio
+        def _run_fetch():
+            return subprocess.run(
+                ['git', 'fetch', '--shallow-since', since_sha],
+                cwd=str(workspace), capture_output=True, text=True, timeout=120,
+            )
+        result = await asyncio.to_thread(_run_fetch)
         if result.returncode != 0:
             raise AnalysisError(f'Git fetch failed: {result.stderr[:500]}')
     

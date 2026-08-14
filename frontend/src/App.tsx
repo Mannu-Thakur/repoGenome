@@ -12,6 +12,8 @@ import RiskAnalysisView from './views/RiskAnalysisView';
 import AiAssistantView from './views/AiAssistantView';
 import ApiMatrixView from './views/ApiMatrixView';
 
+import ErrorBoundary from './components/common/ErrorBoundary';
+
 const App: React.FC = () => {
   const activeTab = useAppStore((state) => state.activeTab);
 
@@ -35,12 +37,12 @@ const App: React.FC = () => {
   };
 
   return (
-    <>
+    <ErrorBoundary>
       <MainLayout>
         {renderActiveView()}
       </MainLayout>
       <ConnectRepoModal />
-    </>
+    </ErrorBoundary>
   );
 };
 

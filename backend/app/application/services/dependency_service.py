@@ -83,6 +83,7 @@ class DependencyService:
         symbols_map = {str(s.id): s.name for s in (await self.session.execute(sym_stmt)).scalars().all()}
 
         import networkx as nx
+        import asyncio
         G = nx.DiGraph()
         for d in deps:
             src = str(d.source_symbol_id)
@@ -90,18 +91,29 @@ class DependencyService:
             if src in symbols_map and tgt in symbols_map:
                 G.add_edge(src, tgt)
 
-        detected_cycles = []
-        try:
-            cycles = list(nx.simple_cycles(G))
-            for c in cycles[:10]:
+        def _compute_cycles(graph):
+            if graph.number_of_nodes() > 500:
+                # Truncate graph traversal to top nodes to prevent exponential recursion
+                sub_nodes = list(graph.nodes())[:500]
+                graph = graph.subgraph(sub_nodes)
+            detected = []
+            cycle_gen = nx.simple_cycles(graph)
+            for i, c in enumerate(cycle_gen):
+                if i >= 10:
+                    break
                 names = [symbols_map.get(node_id, node_id) for node_id in c]
-                detected_cycles.append({
+                detected.append({
                     "nodes": names,
                     "length": len(c),
                     "impact": "High coupling between components"
                 })
+            return detected
+
+        detected_cycles = []
+        try:
+            detected_cycles = await asyncio.wait_for(asyncio.to_thread(_compute_cycles, G), timeout=3.0)
         except Exception as e:
-            logger.warning("Cycle detection error", error=str(e))
+            logger.warning("Cycle detection error or timeout", error=str(e))
 
         return detected_cycles
 

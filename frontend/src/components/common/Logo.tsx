@@ -90,35 +90,30 @@ export const Logo: React.FC<LogoProps> = ({ collapsed = false, onClick, size = '
 
       {/* Brand Typography */}
       {!collapsed && (
-        <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-            <span
-              style={{
-                fontSize: size === 'lg' ? '18px' : '15px',
-                fontWeight: 800,
-                letterSpacing: '-0.03em',
-                color: 'var(--text-primary)',
-                fontFamily: 'inherit'
-              }}
-            >
-              Repo
-            </span>
-            <span
-              style={{
-                fontSize: size === 'lg' ? '18px' : '15px',
-                fontWeight: 800,
-                letterSpacing: '-0.03em',
-                background: 'linear-gradient(135deg, #38bdf8 0%, #c084fc 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                fontFamily: 'inherit'
-              }}
-            >
-              Genome
-            </span>
-          </div>
-          <span style={{ fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.12em', color: 'var(--text-muted)', marginTop: '2px' }}>
-            Architecture Engine
+        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
+          <span
+            style={{
+              fontSize: size === 'lg' ? '18px' : '15px',
+              fontWeight: 800,
+              letterSpacing: '-0.03em',
+              color: 'var(--text-primary)',
+              fontFamily: 'inherit'
+            }}
+          >
+            Repo
+          </span>
+          <span
+            style={{
+              fontSize: size === 'lg' ? '18px' : '15px',
+              fontWeight: 800,
+              letterSpacing: '-0.03em',
+              background: 'linear-gradient(135deg, #38bdf8 0%, #c084fc 100%)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              fontFamily: 'inherit'
+            }}
+          >
+            Genome
           </span>
         </div>
       )}

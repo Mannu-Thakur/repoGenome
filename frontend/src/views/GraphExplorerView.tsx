@@ -4,6 +4,7 @@ import GraphControls from '../components/graph/GraphControls';
 import NodeInspector from '../components/graph/NodeInspector';
 import PathFinder from '../components/graph/PathFinder';
 import useAppStore from '../store/useAppStore';
+import useGraphStore from '../store/useGraphStore';
 import { getGraphNodes } from '../api/graph';
 import { listRepositories } from '../api/repos';
 
@@ -47,24 +48,28 @@ const GraphExplorerView: React.FC = () => {
   // Load graph nodes whenever activeRepository changes
   useEffect(() => {
     let isMounted = true;
-    if (!activeRepository?.id) {
+    const currentRepoId = activeRepository?.id;
+    if (!currentRepoId) {
       return;
     }
 
     setIsLoading(true);
-    getGraphNodes(activeRepository.id)
+    setSelectedNode(null);
+    getGraphNodes(currentRepoId)
       .then((res: any) => {
-        if (isMounted && res && Array.isArray(res.nodes) && res.nodes.length > 0) {
+        if (isMounted && activeRepository?.id === currentRepoId && res && Array.isArray(res.nodes) && res.nodes.length > 0) {
           setGraphNodes(res.nodes);
-          setGraphEdges(Array.isArray(res.edges) ? res.edges : []);
-          if (!selectedNode) {
-            setSelectedNode(res.nodes[0]);
-          }
+          const edgesArr = Array.isArray(res.edges) ? res.edges : [];
+          setGraphEdges(edgesArr);
+          setSelectedNode(res.nodes[0]);
+          try {
+            useGraphStore.getState().setNodesAndEdges(res.nodes, edgesArr);
+          } catch {}
         }
       })
       .catch(() => {})
       .finally(() => {
-        if (isMounted) setIsLoading(false);
+        if (isMounted && activeRepository?.id === currentRepoId) setIsLoading(false);
       });
 
     return () => { isMounted = false; };
@@ -76,7 +81,7 @@ const GraphExplorerView: React.FC = () => {
     if (activeTab === 'api') {
       graphRef.current.filterNodes('api');
     } else if (activeTab === 'call') {
-      graphRef.current.filterNodes('function');
+      graphRef.current.filterNodes('method');
     } else {
       graphRef.current.filterNodes('');
     }
@@ -215,7 +220,6 @@ const GraphExplorerView: React.FC = () => {
             }}
             onLayoutChange={(l) => {
               setLayoutName(l);
-              graphRef.current?.setLayout(l);
               showToast(`Applied ${l} Layout`);
             }}
             onZoomIn={() => {

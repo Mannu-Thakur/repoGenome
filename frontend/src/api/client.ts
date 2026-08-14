@@ -1,3 +1,5 @@
+import useAppStore from '../store/useAppStore';
+
 const BASE_URL = '/api/v1';
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -19,6 +21,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   });
 
   if (!response.ok) {
+    if (response.status === 401) {
+      try { 
+        localStorage.removeItem('token');
+        useAppStore.getState().setToken(null);
+      } catch {}
+    }
     let errorMsg = 'An error occurred';
     try {
       const data = await response.json();
@@ -38,13 +46,13 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   }
 
   if (response.status === 204) {
-    return ([] as unknown) as T;
+    return (null as unknown) as T;
   }
 
   // Handle empty responses safely
   const text = await response.text();
   if (!text || !text.trim()) {
-    return ([] as unknown) as T;
+    return (null as unknown) as T;
   }
 
   try {

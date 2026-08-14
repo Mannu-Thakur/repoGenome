@@ -40,11 +40,11 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
   const selectedTypeLabel = typeOptions.find(o => o.value === selectedType)?.label || selectedType;
 
   const severities: { value: FilterSeverity; label: string; activeStyle: React.CSSProperties }[] = [
-    { value: 'ALL', label: 'All', activeStyle: { background: 'var(--glass-bg-hover)', color: 'var(--text-primary)', borderColor: 'var(--glass-border-hover)' } },
-    { value: 'CRITICAL', label: 'Critical', activeStyle: { background: 'rgba(244, 63, 94, 0.15)', color: '#f43f5e', borderColor: 'rgba(244, 63, 94, 0.3)' } },
-    { value: 'HIGH', label: 'High', activeStyle: { background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.3)' } },
-    { value: 'MEDIUM', label: 'Medium', activeStyle: { background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', borderColor: 'rgba(59, 130, 246, 0.3)' } },
-    { value: 'LOW', label: 'Low', activeStyle: { background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)' } },
+    { value: 'ALL', label: 'All', activeStyle: { background: 'rgba(255, 255, 255, 0.12)', color: 'var(--text-primary)', border: 'none' } },
+    { value: 'CRITICAL', label: 'Critical', activeStyle: { background: 'rgba(244, 63, 94, 0.2)', color: '#fb7185', border: 'none' } },
+    { value: 'HIGH', label: 'High', activeStyle: { background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', border: 'none' } },
+    { value: 'MEDIUM', label: 'Medium', activeStyle: { background: 'rgba(56, 189, 248, 0.2)', color: '#38bdf8', border: 'none' } },
+    { value: 'LOW', label: 'Low', activeStyle: { background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', border: 'none' } },
   ];
 
   return (
@@ -58,16 +58,23 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
               key={sev.value}
               onClick={() => onSeverityChange(sev.value)}
               style={{
-                padding: '5px 12px',
-                borderRadius: 'var(--radius-full)',
+                padding: '6px 14px',
+                borderRadius: 9999,
                 fontSize: 12,
                 fontWeight: 600,
                 cursor: 'pointer',
-                transition: 'all 0.15s',
-                border: '1px solid var(--glass-border)',
-                background: 'var(--glass-bg)',
+                transition: 'all 0.2s',
+                border: 'none',
+                background: 'rgba(255, 255, 255, 0.05)',
                 color: 'var(--text-tertiary)',
+                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
                 ...(isSelected ? sev.activeStyle : {})
+              }}
+              onMouseEnter={(e) => {
+                if (!isSelected) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
+              }}
+              onMouseLeave={(e) => {
+                if (!isSelected) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
               }}
             >
               {sev.label}
@@ -77,7 +84,7 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
       </div>
 
       {/* Custom Sleek Dropdown */}
-      <div ref={dropdownRef} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div ref={dropdownRef} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8, zIndex: 500 }}>
         <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-tertiary)' }}>
           Finding Type:
         </span>
@@ -89,28 +96,28 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            padding: '6px 12px',
-            background: 'var(--bg-base)',
-            border: `1px solid ${dropdownOpen ? 'var(--accent)' : 'var(--glass-border)'}`,
-            borderRadius: 'var(--radius-md)',
+            padding: '7px 16px',
+            background: 'rgba(255, 255, 255, 0.06)',
+            border: 'none',
+            borderRadius: 9999,
             color: 'var(--text-primary)',
             fontSize: 12,
             fontWeight: 500,
             cursor: 'pointer',
-            minWidth: 165,
+            minWidth: 175,
             justifyContent: 'space-between',
-            transition: 'all 0.15s',
-            boxShadow: dropdownOpen ? '0 0 0 2px rgba(59, 130, 246, 0.18)' : 'none'
+            transition: 'all 0.2s',
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Filter style={{ width: 12, height: 12, color: 'var(--accent-hover)' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Filter style={{ width: 13, height: 13, color: '#38bdf8' }} />
             <span>{selectedTypeLabel}</span>
           </div>
           <ChevronDown
             style={{
-              width: 13,
-              height: 13,
+              width: 14,
+              height: 14,
               color: 'var(--text-tertiary)',
               transition: 'transform 0.2s',
               transform: dropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)'
@@ -122,17 +129,15 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
           <div
             style={{
               position: 'absolute',
-              top: 'calc(100% + 6px)',
+              top: 'calc(100% + 8px)',
               right: 0,
-              minWidth: 190,
-              background: 'var(--bg-surface-elevated)',
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
-              border: '1px solid var(--glass-border-hover)',
-              borderRadius: 'var(--radius-md)',
-              boxShadow: 'var(--glass-shadow-lg)',
-              padding: '4px',
-              zIndex: 250
+              minWidth: 210,
+              background: '#0f172a',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              borderRadius: 16,
+              boxShadow: '0 25px 60px rgba(0, 0, 0, 0.85), 0 0 25px rgba(56, 189, 248, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2)',
+              padding: '6px',
+              zIndex: 1000
             }}
             className="animate-fade-in"
           >
@@ -151,20 +156,20 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     width: '100%',
-                    padding: '7px 10px',
-                    borderRadius: 'var(--radius-sm)',
+                    padding: '8px 12px',
+                    borderRadius: 10,
                     fontSize: 12,
                     fontWeight: 500,
-                    color: isSelected ? 'var(--accent-hover)' : 'var(--text-secondary)',
-                    background: isSelected ? 'var(--accent-subtle)' : 'transparent',
+                    color: isSelected ? '#38bdf8' : 'var(--text-secondary)',
+                    background: isSelected ? 'rgba(56, 189, 248, 0.15)' : 'transparent',
                     border: 'none',
                     cursor: 'pointer',
-                    transition: 'all 0.12s',
+                    transition: 'all 0.15s',
                     textAlign: 'left'
                   }}
                   onMouseEnter={(e) => {
                     if (!isSelected) {
-                      e.currentTarget.style.background = 'var(--glass-bg-hover)';
+                      e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
                       e.currentTarget.style.color = 'var(--text-primary)';
                     }
                   }}
@@ -176,7 +181,7 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
                   }}
                 >
                   <span>{opt.label}</span>
-                  {isSelected && <Check style={{ width: 13, height: 13, color: 'var(--accent-hover)' }} />}
+                  {isSelected && <Check style={{ width: 14, height: 14, color: '#38bdf8' }} />}
                 </button>
               );
             })}

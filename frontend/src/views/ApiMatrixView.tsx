@@ -56,11 +56,15 @@ const ApiMatrixView: React.FC = () => {
   const filteredRows = rows.filter((row) => {
     if (!searchTerm) return true;
     const q = searchTerm.toLowerCase();
+    const pathStr = (row.path || '').toLowerCase();
+    const handlerStr = (row.handler || '').toLowerCase();
+    const servicesArr = Array.isArray(row.services) ? row.services : [];
+    const tablesArr = Array.isArray(row.tables) ? row.tables : [];
     return (
-      row.path.toLowerCase().includes(q) ||
-      row.handler.toLowerCase().includes(q) ||
-      row.services.some((s: string) => s.toLowerCase().includes(q)) ||
-      row.tables.some((t: string) => t.toLowerCase().includes(q))
+      pathStr.includes(q) ||
+      handlerStr.includes(q) ||
+      servicesArr.some((s: string) => (s || '').toLowerCase().includes(q)) ||
+      tablesArr.some((t: string) => (t || '').toLowerCase().includes(q))
     );
   });
 
@@ -70,7 +74,7 @@ const ApiMatrixView: React.FC = () => {
     const csvLines = [headers.join(',')];
 
     filteredRows.forEach(row => {
-      const escapeCsv = (val: string) => `"${(val || '').replace(/"/g, '""')}"`;
+      const escapeCsv = (val: any) => `"${(String(val ?? '')).replace(/"/g, '""')}"`;
       csvLines.push([
         escapeCsv(row.method),
         escapeCsv(row.path),

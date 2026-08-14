@@ -1,5 +1,6 @@
 import os
 import uuid
+import asyncio
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 import structlog
@@ -36,7 +37,17 @@ class RepositoryService:
         await self.session.commit()
         await self.session.refresh(repo)
 
-        # Trigger codebase indexing for the new repo
+        # Fixed: offload indexing to a background task so the API returns immediately.
+        # Previously this blocked the HTTP response for the entire clone+index duration.
+        asyncio.create_task(self._background_index(repo_id, str(source_url_str)))
+
+        metrics = await self.get_repository_metrics(repo_id)
+        repo.stats = metrics
+        logger.info("Repository created")
+        return repo
+
+    async def _background_index(self, repo_id: uuid.UUID, source_url_str: str) -> None:
+        """Clone (if remote) and index the repository in the background."""
         cloned_path = None
         target_dir = None
         try:
@@ -45,30 +56,28 @@ class RepositoryService:
                     cloned_path = await clone_manager.shallow_clone(source_url_str)
                     target_dir = str(cloned_path)
                 except Exception as clone_err:
-                    logger.warning("Failed to clone remote repository, falling back to local indexing", url=source_url_str, error=str(clone_err))
-            
+                    logger.warning("Failed to clone remote repository", url=source_url_str, error=str(clone_err))
+
             if not target_dir:
                 if os.path.exists(source_url_str) and os.path.isdir(source_url_str):
                     target_dir = source_url_str
-                else:
-                    target_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 
-            from app.application.services.indexer import CodebaseIndexer
-            indexer = CodebaseIndexer(self.session)
-            await indexer.index_directory(repo_id, target_dir)
+            if target_dir and os.path.exists(target_dir):
+                from app.application.services.indexer import CodebaseIndexer
+                from app.infrastructure.postgres.session import AsyncSessionLocal
+                async with AsyncSessionLocal() as bg_session:
+                    indexer = CodebaseIndexer(bg_session)
+                    await indexer.index_directory(repo_id, target_dir)
+            else:
+                logger.warning("Skipping background indexing: source unavailable", url=source_url_str)
         except Exception as e:
-            logger.error("Failed indexing newly created repository", error=str(e))
+            logger.error("Background indexing failed", repo_id=str(repo_id), error=str(e))
         finally:
-            if cloned_path and os.path.exists(cloned_path):
+            if cloned_path and os.path.exists(str(cloned_path)):
                 try:
                     clone_manager.cleanup(cloned_path)
                 except Exception:
                     pass
-
-        metrics = await self.get_repository_metrics(repo_id)
-        repo.stats = metrics
-        logger.info("Repository created")
-        return repo
 
     async def list_repositories(self) -> List[Repository]:
         stmt = select(Repository).where(Repository.deleted_at.is_(None))

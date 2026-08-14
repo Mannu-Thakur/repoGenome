@@ -1,3 +1,4 @@
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,15 +51,30 @@ async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
     await user_repo.update_last_login(user.id)
     await db.commit()
 
-    access_token = create_access_token(subject=user.email)
-    refresh_token = create_refresh_token(subject=user.email)
+    access_token = create_access_token(subject=str(user.id))
+    refresh_token = create_refresh_token(subject=str(user.id))
     return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh(refresh_req: RefreshTokenRequest):
-    access_token = create_access_token(subject="user@example.com")
-    refresh_token = create_refresh_token(subject="user@example.com")
-    return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
+async def refresh(refresh_req: RefreshTokenRequest, db: AsyncSession = Depends(get_db)):
+    try:
+        from app.core.security import verify_token
+        token_data = verify_token(refresh_req.refresh_token)
+        if token_data.type != "refresh":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
+        
+        user_repo = UserRepository(db)
+        user = await user_repo.get_by_id(uuid.UUID(token_data.sub))
+        if not user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+        access_token = create_access_token(subject=str(user.id))
+        new_refresh_token = create_refresh_token(subject=str(user.id))
+        return {"access_token": access_token, "refresh_token": new_refresh_token, "token_type": "bearer"}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token")
 
 @router.post("/logout")
 async def logout(refresh_req: RefreshTokenRequest):

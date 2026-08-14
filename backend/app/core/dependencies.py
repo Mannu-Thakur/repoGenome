@@ -54,7 +54,14 @@ async def get_current_user(
     token_data = verify_token(token)
     
     user_repo = UserRepository(db)
-    user = await user_repo.get_by_id(uuid.UUID(token_data.sub))
+    user = None
+    try:
+        user_uuid = uuid.UUID(token_data.sub)
+        user = await user_repo.get_by_id(user_uuid)
+    except ValueError:
+        # Fallback for email subject tokens
+        user = await user_repo.get_by_email(token_data.sub)
+    
     if not user:
         raise AuthenticationError('User not found')
     return user

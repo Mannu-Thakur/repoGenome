@@ -112,7 +112,10 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
           cyRef.current!.nodes().each((node) => {
             const name = (node.data('name') || '').toLowerCase();
             const type = (node.data('type') || '').toLowerCase();
-            if (name.includes(lower) || type.includes(lower)) {
+            const isMatch = name.includes(lower) || 
+              type.includes(lower) || 
+              (lower === 'method' && (type.includes('function') || type.includes('method') || type.includes('call')));
+            if (isMatch) {
               node.style('opacity', 1);
               node.connectedEdges().style('opacity', 0.9);
             } else {
@@ -224,7 +227,7 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
             },
             'width': (ele: any) => {
               const name = String(ele.data('name') || '');
-              return Math.max(70, Math.min(name.length * 8 + 24, 160)) + 'px';
+              return Math.max(70, Math.min(name.length * 8 + 24, 160));
             },
             'height': '36px',
             'border-width': 1.5,
@@ -288,17 +291,33 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
 
     cyRef.current = cy;
 
+    const handleResize = () => {
+      if (cyRef.current) {
+        cyRef.current.resize();
+        cyRef.current.fit();
+      }
+    };
+    window.addEventListener('resize', handleResize);
+
     return () => {
-      cyRef.current = null;
-      try {
-        cy.destroy();
-      } catch {
-        // ignore unmount destroy error
+      window.removeEventListener('resize', handleResize);
+      if (cyRef.current) {
+        try {
+          cyRef.current.destroy();
+        } catch {
+          // ignore unmount destroy error
+        }
+        cyRef.current = null;
       }
     };
   }, [nodes, edges, themeMode]);
 
+  const isInitialMount = useRef(true);
   useEffect(() => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
+    }
     if (cyRef.current) {
       const name = layoutName === 'fcose' ? 'cose' : layoutName;
       cyRef.current.layout({ name, animate: true } as any).run();

@@ -28,40 +28,36 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
     <div style={{ padding: '6px 0', display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start' }} className="animate-fade-in">
       <div style={{ maxWidth: '85%', display: 'flex', gap: 12, flexDirection: isUser ? 'row-reverse' : 'row' }}>
         
-        {/* Sleek Minimal Avatar Badge */}
+        {/* Skeuomorphic Extruded Avatar Badge */}
         <div
+          className="skeuo-icon-plate"
           style={{
-            width: 30,
-            height: 30,
-            borderRadius: 'var(--radius-md, 8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-            background: isUser ? 'var(--accent)' : 'var(--glass-bg-hover)',
-            border: '1px solid var(--glass-border)',
-            boxShadow: 'var(--glass-shadow)',
-            color: isUser ? '#ffffff' : 'var(--text-secondary)'
+            width: 34,
+            height: 34,
+            borderRadius: 12,
+            background: isUser
+              ? 'linear-gradient(135deg, #38bdf8, #0284c7)'
+              : 'linear-gradient(135deg, #222c38, #141b24)',
+            color: isUser ? '#ffffff' : '#38bdf8',
+            flexShrink: 0
           }}
         >
-          {isUser ? <User style={{ width: 14, height: 14 }} /> : <Sparkles style={{ width: 14, height: 14 }} />}
+          {isUser ? <User style={{ width: 16, height: 16 }} /> : <Sparkles style={{ width: 16, height: 16 }} />}
         </div>
 
-        {/* Glassmorphic Message Content Bubble */}
+        {/* Skeuomorphic Message Content Bubble */}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div
+            className="skeuo-card"
             style={{
-              padding: '12px 16px',
-              borderRadius: isUser ? '14px 4px 14px 14px' : '4px 14px 14px 14px',
+              padding: '14px 18px',
+              borderRadius: isUser ? '20px 6px 20px 20px' : '6px 20px 20px 20px',
               background: isUser
-                ? 'var(--glass-bg-active)'
-                : 'var(--bg-surface-elevated)',
-              backdropFilter: 'blur(16px)',
-              WebkitBackdropFilter: 'blur(16px)',
-              border: '1px solid var(--glass-border)',
-              boxShadow: 'var(--glass-shadow)',
-              color: 'var(--text-primary)',
+                ? 'linear-gradient(145deg, #0284c7 0%, #0369a1 100%)'
+                : 'linear-gradient(145deg, #161e27 0%, #0d131a 100%)',
+              color: '#f8fafc',
               fontSize: 13,
+              fontWeight: 450,
               lineHeight: 1.65
             }}
           >
@@ -70,11 +66,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
 
             {/* AI Assistant Sources & Evidence */}
             {!isUser && (
-              <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {/* Citations / Sources */}
                 {message.citations && message.citations.length > 0 && (
-                  <div style={{ paddingTop: 10, borderTop: '1px solid var(--glass-border)' }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+                  <div style={{ paddingTop: 12, borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
                       Verified Code References
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -82,19 +78,16 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
                         <button
                           key={cit.id}
                           onClick={() => onCitationClick(cit)}
-                          className="btn-ghost"
+                          className="skeuo-btn"
                           style={{
                             fontSize: 11,
-                            padding: '4px 10px',
-                            borderRadius: 'var(--radius-sm)',
-                            background: 'var(--glass-bg)',
-                            borderColor: 'var(--glass-border)',
-                            color: 'var(--accent)',
-                            gap: 6
+                            padding: '5px 11px',
+                            borderRadius: 10,
+                            color: '#7dd3fc'
                           }}
                         >
-                          <FileCode style={{ width: 12, height: 12, color: 'var(--emerald)' }} />
-                          <span>{cit.sourcePath.split('/').pop()}{cit.lineNumber ? `:${cit.lineNumber}` : ''}</span>
+                          <FileCode style={{ width: 13, height: 13, color: '#34d399' }} />
+                          <span>{(cit.sourcePath || cit.file || 'Source').split('/').pop()}{(cit.lineNumber || cit.startLine) ? `:${cit.lineNumber || cit.startLine}` : ''}</span>
                         </button>
                       ))}
                     </div>
@@ -103,7 +96,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
 
                 {/* Graph Evidence Expander */}
                 {message.citations?.some((c) => c.graphPath) && (
-                  <div style={{ paddingTop: 6, borderTop: '1px solid var(--glass-border)' }}>
+                  <div style={{ paddingTop: 8, borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                     <button
                       onClick={() => setShowGraphEvidence(!showGraphEvidence)}
                       style={{
@@ -111,7 +104,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
                         border: 'none',
                         fontSize: 11,
                         fontWeight: 600,
-                        color: 'var(--accent)',
+                        color: '#38bdf8',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
@@ -124,18 +117,17 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
                     </button>
                     {showGraphEvidence && (
                       <div
+                        className="skeuo-slot"
                         style={{
-                          marginTop: 6,
-                          padding: '8px 12px',
-                          borderRadius: 'var(--radius-sm)',
-                          background: 'var(--bg-base)',
-                          border: '1px solid var(--glass-border)',
+                          marginTop: 8,
+                          padding: '10px 14px',
+                          borderRadius: 12,
                           fontSize: 11,
                           fontFamily: 'JetBrains Mono, monospace',
-                          color: 'var(--emerald)'
+                          color: '#34d399'
                         }}
                       >
-                        {message.citations.find((c) => c.graphPath)?.graphPath?.nodes.join(' → ')}
+                        {message.citations.find((c) => c.graphPath)?.graphPath?.nodes?.join(' → ') ?? 'Direct Reference'}
                       </div>
                     )}
                   </div>

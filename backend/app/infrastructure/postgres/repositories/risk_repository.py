@@ -48,8 +48,9 @@ class RiskRepository(BaseRepository[RiskFinding]):
         )
         counts = {}
         for row in result.all():
-            sev = row.severity.value if hasattr(row.severity, 'value') else str(row.severity)
-            counts[sev] = row.count
+            sev = row[0].value if hasattr(row[0], 'value') else str(row[0])
+            # Fixed: row[1] gets the integer count; row.count would return a built-in method object
+            counts[sev] = row[1]
         return counts
         
     async def delete_by_version(self, version_id: UUID) -> int:

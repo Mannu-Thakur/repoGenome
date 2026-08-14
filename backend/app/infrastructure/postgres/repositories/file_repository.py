@@ -21,7 +21,7 @@ class FileRepository(BaseRepository[FileRecord]):
                 'content_hash': stmt.excluded.content_hash,
                 'language': stmt.excluded.language,
                 'size_bytes': stmt.excluded.size_bytes,
-                'lines_count': stmt.excluded.lines_count,
+                'lines': stmt.excluded.lines,
             }
         )
         result = await self.session.execute(stmt)
@@ -66,6 +66,7 @@ class FileRepository(BaseRepository[FileRecord]):
         )
         counts = {}
         for row in result.all():
-            lang = row.language.value if hasattr(row.language, 'value') else str(row.language)
-            counts[lang] = row.count
+            lang = row[0].value if hasattr(row[0], 'value') else str(row[0])
+            # Fixed: row[1] gets the integer count; row.count would return a built-in method object
+            counts[lang] = row[1]
         return counts

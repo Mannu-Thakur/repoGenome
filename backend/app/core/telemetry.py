@@ -1,12 +1,29 @@
-from opentelemetry import trace, metrics
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-from opentelemetry.sdk.resources import Resource
-from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
+try:
+    from opentelemetry import trace, metrics
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+    from opentelemetry.sdk.resources import Resource
+    OTEL_AVAILABLE = True
+except ImportError:
+    OTEL_AVAILABLE = False
+    trace = None
+
+try:
+    from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
+except ImportError:
+    class DummyMetric:
+        def __init__(self, *args, **kwargs): pass
+        def labels(self, *args, **kwargs): return self
+        def inc(self, *args, **kwargs): pass
+        def observe(self, *args, **kwargs): pass
+        def set(self, *args, **kwargs): pass
+    Counter = Histogram = Gauge = DummyMetric
+    generate_latest = lambda: b""
+    CONTENT_TYPE_LATEST = "text/plain"
 
 repo_index_jobs_total = Counter('repo_index_jobs_total', 'Total index jobs', ['status'])
 repo_index_failures_total = Counter('repo_index_failures_total', 'Failed index jobs')
@@ -26,7 +43,7 @@ http_requests_total = Counter('http_requests_total', 'HTTP requests', ['method',
 http_request_duration_seconds = Histogram('http_request_duration_seconds', 'HTTP latency', ['method', 'path'])
 
 def setup_telemetry(endpoint: str, service_name: str, enabled: bool = True) -> None:
-    if not enabled:
+    if not enabled or not OTEL_AVAILABLE:
         return
         
     resource = Resource.create({"service.name": service_name})
@@ -38,5 +55,7 @@ def setup_telemetry(endpoint: str, service_name: str, enabled: bool = True) -> N
     span_processor = BatchSpanProcessor(otlp_exporter)
     tracer_provider.add_span_processor(span_processor)
 
-def get_tracer(name: str) -> trace.Tracer:
+def get_tracer(name: str):
+    if not OTEL_AVAILABLE or trace is None:
+        return None
     return trace.get_tracer(name)

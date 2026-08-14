@@ -1,16 +1,7 @@
 import React from 'react';
 import { FileCode, X, ArrowDown } from 'lucide-react';
-
-export interface Citation {
-  id: string;
-  sourcePath: string;
-  lineNumber?: number;
-  content: string;
-  graphPath?: {
-    nodes: string[];
-    edges: string[];
-  };
-}
+import { Citation } from '../../types/ai';
+export type { Citation };
 
 interface CitationDrawerProps {
   isOpen: boolean;
@@ -23,71 +14,57 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ isOpen, onClose,
 
   return (
     <div
+      className="skeuo-card animate-fade-in"
       style={{
         position: 'fixed',
         top: 0,
         bottom: 0,
         right: 0,
-        width: 400,
-        background: 'var(--bg-surface-elevated)',
-        borderLeft: '1px solid var(--glass-border-hover)',
-        boxShadow: 'var(--glass-shadow-lg)',
+        width: 420,
+        maxWidth: '100vw',
+        borderRadius: '24px 0 0 24px',
         zIndex: 200,
         display: 'flex',
-        flexDirection: 'column',
-        backdropFilter: 'blur(24px)',
-        WebkitBackdropFilter: 'blur(24px)'
+        flexDirection: 'column'
       }}
-      className="animate-fade-in"
     >
       {/* Header */}
       <div
+        className="skeuo-header-plate"
         style={{
-          padding: '16px 20px',
-          borderBottom: '1px solid var(--glass-border)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          background: 'var(--bg-base)'
+          padding: '18px 24px'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <FileCode style={{ width: 16, height: 16, color: 'var(--emerald)' }} />
-          <h3 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.01em' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="skeuo-icon-plate" style={{ width: 28, height: 28 }}>
+            <FileCode style={{ width: 16, height: 16, color: '#34d399' }} />
+          </div>
+          <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.01em', textShadow: '0 1px 2px rgba(0,0,0,0.5)' }}>
             Source Citation
           </h3>
         </div>
         <button
           onClick={onClose}
+          className="skeuo-btn"
           style={{
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            padding: 4,
-            borderRadius: 'var(--radius-sm)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transition: 'all 0.15s'
+            padding: 6,
+            borderRadius: 9999,
+            width: 30,
+            height: 30
           }}
-          onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-          onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
         >
-          <X style={{ width: 18, height: 18 }} />
+          <X style={{ width: 16, height: 16 }} />
         </button>
       </div>
 
       {/* Content */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div>
-          <h4 className="sidebar-section-label" style={{ marginBottom: 8 }}>Location</h4>
+          <h4 className="sidebar-section-label" style={{ marginBottom: 10 }}>Location</h4>
           <div
+            className="skeuo-slot"
             style={{
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-base)',
-              border: '1px solid var(--glass-border)',
+              padding: '12px 16px',
               fontFamily: 'JetBrains Mono, monospace',
               fontSize: 12,
               color: 'var(--text-primary)',
@@ -97,44 +74,40 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ isOpen, onClose,
             }}
           >
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: 8 }}>
-              {citation.sourcePath}
+              {citation.sourcePath || citation.file || 'Unknown file'}
             </span>
-            {citation.lineNumber && (
-              <span style={{ fontWeight: 700, color: 'var(--emerald)', flexShrink: 0 }}>
-                L{citation.lineNumber}
+            {(citation.lineNumber || citation.startLine) && (
+              <span style={{ fontWeight: 700, color: '#34d399', flexShrink: 0 }}>
+                L{citation.lineNumber || citation.startLine}
               </span>
             )}
           </div>
         </div>
 
         <div>
-          <h4 className="sidebar-section-label" style={{ marginBottom: 8 }}>Code Snippet</h4>
+          <h4 className="sidebar-section-label" style={{ marginBottom: 10 }}>Code Snippet</h4>
           <pre
+            className="skeuo-slot"
             style={{
-              padding: 14,
-              borderRadius: 'var(--radius-md)',
-              background: '#09090b',
-              border: '1px solid var(--glass-border)',
+              padding: 16,
               fontFamily: 'JetBrains Mono, monospace',
               fontSize: 12,
-              color: 'var(--text-secondary)',
+              color: '#e2e8f0',
               overflowX: 'auto',
               lineHeight: 1.5
             }}
           >
-            <code>{citation.content}</code>
+            <code>{citation.content || citation.text || '// No snippet content available'}</code>
           </pre>
         </div>
 
         {citation.graphPath && (
           <div>
-            <h4 className="sidebar-section-label" style={{ marginBottom: 8 }}>Graph Path Reasoning</h4>
+            <h4 className="sidebar-section-label" style={{ marginBottom: 10 }}>Graph Path Reasoning</h4>
             <div
+              className="skeuo-slot"
               style={{
-                padding: 14,
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-base)',
-                border: '1px solid var(--glass-border)',
+                padding: 16,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8
@@ -143,11 +116,10 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ isOpen, onClose,
               {citation.graphPath.nodes.map((node, i) => (
                 <React.Fragment key={`node-${i}`}>
                   <div
+                    className="skeuo-card"
                     style={{
-                      padding: '8px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--glass-border)',
+                      padding: '10px 14px',
+                      borderRadius: 10,
                       fontSize: 12,
                       fontWeight: 600,
                       color: 'var(--text-primary)',

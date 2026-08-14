@@ -8,11 +8,18 @@ export enum QueryType {
 
 export interface Citation {
   id: string;
-  file: string;
+  file?: string;
+  sourcePath?: string;
   startLine?: number;
   endLine?: number;
+  lineNumber?: number;
   symbol?: string;
   text?: string;
+  content?: string;
+  graphPath?: {
+    nodes: string[];
+    edges: string[];
+  };
 }
 
 export interface Evidence {
@@ -43,9 +50,11 @@ export interface ChatMessage {
 }
 
 export interface ChatSession {
-  id: string;
-  repositoryId: string;
-  messages: ChatMessage[];
-  createdAt: string;
-  updatedAt: string;
+  id?: string;
+  session_id?: string;
+  repositoryId?: string;
+  repository_id?: string;
+  messages?: ChatMessage[];
+  createdAt?: string;
+  updatedAt?: string;
 }

@@ -63,16 +63,16 @@ export const TestImpactList: React.FC<TestImpactListProps> = ({ tests = [], hasA
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <TestTube2 style={{ width: 16, height: 16, color: 'var(--accent)' }} />
+        <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <TestTube2 style={{ width: 16, height: 16, color: 'rgba(255, 255, 255, 0.9)' }} />
           Impacted Test Suite
         </h3>
-        <span className="badge badge-info" style={{ fontSize: 11, fontWeight: 600 }}>
+        <span className="prize-badge">
           {tests.length} regression {tests.length === 1 ? 'test' : 'tests'} to run
         </span>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {tests.map((test, idx) => {
           const testId = test.id || `test_${idx}`;
           const path = test.testPath || test.testFile || 'tests/unit/test_impact.py';
@@ -83,41 +83,37 @@ export const TestImpactList: React.FC<TestImpactListProps> = ({ tests = [], hasA
           return (
             <div
               key={testId}
+              className="pure-glass-item"
               style={{
-                padding: '10px 14px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--glass-bg)',
-                border: '1px solid var(--glass-border)',
+                padding: '12px 16px',
                 display: 'flex',
                 alignItems: 'flex-start',
-                gap: 12,
-                transition: 'all 0.15s'
+                gap: 12
               }}
             >
               <ConfidenceIcon confidence={test.confidence} />
 
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
                   <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {name}
                   </p>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span className={`badge ${test.reason === 'direct dependency call' || test.reason === 'direct' ? 'badge-info' : 'badge-warning'}`} style={{ fontSize: 10, padding: '2px 6px' }}>
+                    <span className="prize-badge" style={{ fontSize: 10, padding: '2px 8px' }}>
                       {test.reason || 'Impacted'}
                     </span>
                     <button
                       onClick={() => handleCopy(testId, cmd)}
-                      className="btn-ghost"
+                      className="prize-btn"
                       style={{
-                        padding: '3px 8px',
+                        padding: '4px 10px',
                         fontSize: 10,
                         gap: 4,
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--glass-bg-hover)'
+                        borderRadius: 8
                       }}
                       title={`Copy: ${cmd}`}
                     >
-                      {isCopied ? <Check style={{ width: 12, height: 12, color: '#34d399' }} /> : <Copy style={{ width: 12, height: 12 }} />}
+                      {isCopied ? <Check style={{ width: 12, height: 12, color: 'rgba(255, 255, 255, 0.9)' }} /> : <Copy style={{ width: 12, height: 12 }} />}
                       {isCopied ? 'Copied' : 'Copy Run'}
                     </button>
                   </div>

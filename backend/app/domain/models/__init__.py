@@ -25,6 +25,7 @@ from .audit_event import AuditEvent
 from .webhook import Webhook
 
 APIEndpoint = ApiEndpoint
+APIKey = ApiKey
 
 __all__ = [
     "User", "Organization", "Membership", "ApiKey", "APIKey", "Project", "Repository", 

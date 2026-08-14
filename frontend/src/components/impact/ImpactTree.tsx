@@ -31,14 +31,8 @@ const NodeIcon = ({ type }: { type: ImpactNode['type'] }) => {
 };
 
 const ConfidenceBadge = ({ confidence }: { confidence: ImpactNode['confidence'] }) => {
-  const badgeStyle = confidence === 'high'
-    ? { background: 'rgba(52, 211, 153, 0.14)', color: '#34d399', border: '1px solid rgba(52, 211, 153, 0.3)' }
-    : confidence === 'medium'
-    ? { background: 'rgba(251, 191, 36, 0.14)', color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.3)' }
-    : { background: 'rgba(244, 63, 94, 0.14)', color: '#f43f5e', border: '1px solid rgba(244, 63, 94, 0.3)' };
-
   return (
-    <span style={{ fontSize: 10, fontWeight: 600, padding: '2px 8px', borderRadius: 'var(--radius-full)', ...badgeStyle }}>
+    <span className="prize-badge" style={{ fontSize: 10 }}>
       {confidence} confidence
     </span>
   );
@@ -49,19 +43,16 @@ const TreeNode: React.FC<{ node: ImpactNode; level: number }> = ({ node, level }
   const hasChildren = node.children && node.children.length > 0;
 
   return (
-    <div style={{ marginLeft: level > 0 ? 16 : 0, marginTop: 4 }}>
+    <div style={{ marginLeft: level > 0 ? 16 : 0, marginTop: 6 }}>
       <div 
         onClick={() => hasChildren && setIsOpen(!isOpen)}
+        className="pure-glass-item"
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 10,
-          padding: '8px 12px',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--glass-bg)',
-          border: '1px solid var(--glass-border)',
-          cursor: hasChildren ? 'pointer' : 'default',
-          transition: 'all 0.15s'
+          padding: '10px 14px',
+          cursor: hasChildren ? 'pointer' : 'default'
         }}
       >
         <span style={{ width: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
@@ -89,7 +80,7 @@ const TreeNode: React.FC<{ node: ImpactNode; level: number }> = ({ node, level }
       </div>
       
       {isOpen && hasChildren && (
-        <div style={{ borderLeft: '1px solid var(--glass-border)', marginLeft: 12, paddingLeft: 4 }}>
+        <div style={{ borderLeft: '1px solid rgba(255, 255, 255, 0.12)', marginLeft: 14, paddingLeft: 6 }}>
           {node.children!.map((child) => (
             <TreeNode key={child.id} node={child} level={level + 1} />
           ))}
@@ -110,9 +101,9 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
 
   if (isAnalyzing) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 48, gap: 12 }}>
-        <div className="animate-spin" style={{ width: 28, height: 28, border: '3px solid var(--accent)', borderTopColor: 'transparent', borderRadius: '50%' }} />
-        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 48, gap: 14 }}>
+        <div className="animate-spin" style={{ width: 32, height: 32, border: '3px solid rgba(255, 255, 255, 0.8)', borderTopColor: 'transparent', borderRadius: '50%' }} />
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
           Traversing dependency graph for <strong>{targetSymbol}</strong>...
         </span>
       </div>
@@ -121,15 +112,15 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
 
   if (!hasAnalyzed) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 40, textAlign: 'center', gap: 12 }}>
-        <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--glass-bg)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
-          <Sparkles style={{ width: 22, height: 22 }} />
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 44, textAlign: 'center', gap: 14 }}>
+        <div className="pure-glass-icon-orb" style={{ width: 52, height: 52, borderRadius: 16 }}>
+          <Sparkles style={{ width: 24, height: 24, color: 'rgba(255, 255, 255, 0.9)' }} />
         </div>
         <div>
-          <h4 style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 6px 0' }}>
+          <h4 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px 0' }}>
             Impact Dependency Tree
           </h4>
-          <p style={{ fontSize: 13, color: 'var(--text-tertiary)', margin: 0, maxWidth: 420 }}>
+          <p style={{ fontSize: 13, color: 'var(--text-tertiary)', margin: 0, maxWidth: 420, lineHeight: 1.5 }}>
             Enter a target symbol or API above and click <strong>Calculate Blast Radius</strong> to trace direct and transitive dependencies.
           </p>
         </div>
@@ -140,10 +131,10 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
   if (!data || data.length === 0) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', padding: 24, gap: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: 16, background: 'rgba(239, 68, 68, 0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-          <AlertCircle style={{ width: 20, height: 20, color: '#f87171', flexShrink: 0, marginTop: 2 }} />
+        <div className="prize-glass-panel" style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: 18 }}>
+          <AlertCircle style={{ width: 20, height: 20, color: 'rgba(255, 255, 255, 0.7)', flexShrink: 0, marginTop: 2 }} />
           <div>
-            <h4 style={{ fontSize: 14, fontWeight: 600, color: '#f87171', margin: '0 0 4px 0' }}>
+            <h4 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 4px 0' }}>
               No Impact Dependencies Found
             </h4>
             <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
@@ -152,9 +143,9 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
           </div>
         </div>
 
-        <div style={{ padding: 16, background: 'var(--glass-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
-            <Info style={{ width: 14, height: 14, color: 'var(--accent)' }} />
+        <div className="prize-glass-panel" style={{ padding: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 10 }}>
+            <Info style={{ width: 15, height: 15, color: 'rgba(255, 255, 255, 0.8)' }} />
             <span>Try searching for existing repository symbols or sample targets:</span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
@@ -162,14 +153,15 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
               <button
                 key={st}
                 onClick={() => onSelectSample && onSelectSample(st)}
-                className="btn-ghost"
                 style={{
+                  padding: '5px 12px',
+                  borderRadius: 8,
                   fontSize: 11,
-                  padding: '4px 12px',
-                  borderRadius: 'var(--radius-full)',
-                  background: 'var(--glass-bg-hover)',
-                  borderColor: 'var(--glass-border-hover)',
-                  color: 'var(--accent-hover)'
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  cursor: 'pointer'
                 }}
               >
                 {st}
@@ -199,10 +191,10 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
     
     return (
       <div style={{ marginBottom: 16 }}>
-        <h4 style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: 8, paddingBottom: 4, borderBottom: '1px solid var(--glass-border)' }}>
+        <h4 style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: 8, paddingBottom: 4, borderBottom: '1px solid rgba(255, 255, 255, 0.12)' }}>
           {title} ({groupNodes.length})
         </h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {groupNodes.map(node => <TreeNode key={node.id} node={node} level={0} />)}
         </div>
       </div>
@@ -213,7 +205,7 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+          <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
             Affected Graph Components
           </h3>
           <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
@@ -223,14 +215,22 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
 
         {/* Filter Input inside Tree */}
         <div style={{ position: 'relative', width: 220 }}>
-          <Search style={{ position: 'absolute', left: 10, top: 9, width: 14, height: 14, color: 'var(--text-muted)' }} />
+          <Search style={{ position: 'absolute', left: 12, top: 10, width: 14, height: 14, color: 'rgba(255, 255, 255, 0.7)' }} />
           <input
             type="text"
             placeholder="Filter components..."
             value={filterQuery}
             onChange={(e) => setFilterQuery(e.target.value)}
-            className="glass-input"
-            style={{ width: '100%', padding: '6px 12px 6px 30px', fontSize: 12, borderRadius: 'var(--radius-md)' }}
+            style={{ 
+              width: '100%', 
+              padding: '7px 12px 7px 32px', 
+              fontSize: 12, 
+              outline: 'none',
+              color: 'var(--text-primary)',
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              borderRadius: '10px'
+            }}
           />
         </div>
       </div>

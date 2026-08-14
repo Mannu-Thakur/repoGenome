@@ -67,12 +67,15 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
       // Link: [text](url)
       const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (linkMatch) {
+        const href = linkMatch[2].trim();
+        // Prevent javascript: XSS vectors
+        const isSafeUrl = /^https?:\/\//i.test(href) || href.startsWith('/') || href.startsWith('#');
         return (
           <a
             key={i}
-            href={linkMatch[2]}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={isSafeUrl ? href : '#'}
+            target={isSafeUrl && href.startsWith('http') ? "_blank" : undefined}
+            rel={isSafeUrl && href.startsWith('http') ? "noopener noreferrer" : undefined}
             style={{
               color: 'var(--accent)',
               textDecoration: 'underline',

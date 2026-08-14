@@ -1,10 +1,19 @@
 export interface Repository {
   id: string;
   name: string;
-  url: string;
-  branch: string;
-  createdAt: string;
-  updatedAt: string;
+  url?: string;
+  source_url?: string;
+  branch?: string;
+  createdAt?: string;
+  created_at?: string;
+  updatedAt?: string;
+  updated_at?: string;
+  stats?: {
+    files?: number;
+    symbols?: number;
+    apis?: number;
+    risks?: number;
+  };
 }
 
 export interface RepositoryVersion {

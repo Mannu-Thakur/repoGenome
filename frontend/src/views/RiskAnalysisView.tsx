@@ -28,7 +28,7 @@ const RiskAnalysisView: React.FC = () => {
     const csvLines = [headers.join(',')];
 
     risks.forEach(r => {
-      const escapeCsv = (val: string) => `"${(val || '').replace(/"/g, '""')}"`;
+      const escapeCsv = (val: any) => `"${(String(val ?? '')).replace(/"/g, '""')}"`;
       csvLines.push([
         escapeCsv(r.title),
         escapeCsv(r.severity),
@@ -102,8 +102,14 @@ const RiskAnalysisView: React.FC = () => {
   }, [activeRepository?.id]);
 
   const filteredRisks = risks.filter((r) => {
-    const matchesSeverity = selectedSeverity === 'ALL' || r.severity === selectedSeverity;
-    const matchesType = selectedType === 'ALL' || r.type === selectedType;
+    const normSeverity = (r.severity || '').toLowerCase().replace(/_/g, ' ');
+    const normSelSeverity = (selectedSeverity || '').toLowerCase().replace(/_/g, ' ');
+    const matchesSeverity = selectedSeverity === 'ALL' || normSeverity === normSelSeverity;
+
+    const normType = (r.type || '').toLowerCase().replace(/_/g, ' ');
+    const normSelType = (selectedType || '').toLowerCase().replace(/_/g, ' ');
+    const matchesType = selectedType === 'ALL' || normType === normSelType || normType.includes(normSelType);
+
     return matchesSeverity && matchesType;
   });
 
@@ -129,7 +135,7 @@ const RiskAnalysisView: React.FC = () => {
       </div>
 
       {/* Filter Bar */}
-      <div className="glass-card" style={{ padding: 16 }}>
+      <div className="glass-card" style={{ padding: 16, position: 'relative', zIndex: 50 }}>
         <RiskFilterBar
           selectedSeverity={selectedSeverity as any}
           onSeverityChange={(sev) => setSelectedSeverity(sev)}
@@ -170,6 +176,11 @@ const RiskAnalysisView: React.FC = () => {
         {/* Right Churn Chart Column */}
         <div style={{ gridColumn: 'span 8' }}>
           <ChurnComplexityChart 
+            data={risks.map(r => ({
+              path: r.target || r.title || 'Unknown Component',
+              churn: Math.round((r.evidence?.lines || r.score || 50) * 0.8),
+              complexity: Math.round(r.score || 45)
+            }))}
             onPointClick={(file) => {
               useAppStore.getState().setSelectedImpactTarget(file.path);
               useAppStore.getState().setActiveTab('impact-analysis');

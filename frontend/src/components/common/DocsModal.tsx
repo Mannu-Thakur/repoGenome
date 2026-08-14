@@ -263,12 +263,12 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
       {/* Backdrop */}
       <div 
         onClick={onClose}
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.78)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }} 
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.85)', backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)' }} 
       />
 
-      {/* Modal Container */}
+      {/* Skeuomorphic Modal Frame Container */}
       <div 
-        className="glass-panel animate-fade-in"
+        className="skeuo-panel animate-fade-in"
         style={{
           position: 'relative',
           zIndex: 10,
@@ -278,45 +278,27 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
           maxHeight: 840,
           display: 'flex',
           flexDirection: 'column',
-          borderRadius: 'var(--radius-xl)',
-          border: '1px solid rgba(255, 255, 255, 0.25)',
+          borderRadius: 24,
+          border: '1px solid rgba(255, 255, 255, 0.14)',
           overflow: 'hidden',
-          boxShadow: 'var(--glass-shadow-lg), 0 25px 60px -15px rgba(0, 0, 0, 0.75)',
-          background: 'var(--glass-bg)'
+          boxShadow: '0 35px 80px -15px rgba(0, 0, 0, 0.9), inset 0 1px 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 2px 0 rgba(0, 0, 0, 0.7)',
+          background: 'linear-gradient(145deg, #18202a 0%, #0d1218 100%)'
         }}
       >
-        {/* Modern Header */}
-        <div style={{ 
-          padding: '20px 28px', 
-          borderBottom: '1px solid var(--glass-border)', 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'space-between', 
-          background: 'rgba(0, 0, 0, 0.25)',
-          backdropFilter: 'blur(10px)'
-        }}>
+        {/* Skeuomorphic Header Plate */}
+        <div className="skeuo-header-plate" style={{ padding: '18px 26px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ 
-              width: 44, 
-              height: 44, 
-              borderRadius: 'var(--radius-md)', 
-              background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(52, 211, 153, 0.15) 100%)', 
-              border: '1px solid rgba(56, 189, 248, 0.35)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center', 
-              color: '#38bdf8',
-              boxShadow: '0 0 20px rgba(56, 189, 248, 0.2)'
-            }}>
-              <BookOpen style={{ width: 22, height: 22 }} />
+            {/* Extruded Icon Plate */}
+            <div className="skeuo-icon-plate" style={{ width: 46, height: 46, borderRadius: 14 }}>
+              <BookOpen style={{ width: 22, height: 22, color: '#38bdf8' }} />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 3 }}>
-                <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#38bdf8' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+                <span style={{ fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#38bdf8' }}>
                   Technical Reference
                 </span>
-                <span className="badge badge-info" style={{ fontSize: 10, padding: '2px 8px', borderRadius: 99, display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#34d399', boxShadow: '0 0 6px #34d399' }} />
+                <span className="skeuo-status-badge" style={{ fontSize: 10, padding: '3px 10px' }}>
+                  <span className="skeuo-led-lens skeuo-led-lens-active" />
                   v{telemetry?.version || '0.1.0'} Live
                 </span>
               </div>
@@ -331,27 +313,29 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
 
           <button 
             onClick={onClose} 
-            className="icon-btn" 
+            className="skeuo-btn" 
             style={{ 
-              padding: 8, 
-              borderRadius: 'var(--radius-md)',
-              background: 'rgba(255, 255, 255, 0.06)', 
-              border: '1px solid var(--glass-border)',
+              width: 38, 
+              height: 38, 
+              padding: 0, 
+              borderRadius: 12,
               color: 'var(--text-secondary)'
             }}
+            title="Close Documentation"
           >
-            <X style={{ width: 20, height: 20 }} />
+            <X style={{ width: 18, height: 18 }} />
           </button>
         </div>
 
-        {/* Tab Navigation Pill Bar */}
+        {/* Skeuomorphic Tab Navigation Track */}
         <div style={{ 
           padding: '12px 24px', 
-          borderBottom: '1px solid var(--glass-border)', 
-          background: 'rgba(0, 0, 0, 0.15)',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.08)', 
+          background: 'linear-gradient(180deg, #10161f 0%, #161e29 100%)',
+          boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.6)',
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
+          gap: 10,
           overflowX: 'auto'
         }}>
           {[
@@ -366,18 +350,22 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
               <button
                 key={t.id}
                 onClick={() => setActiveTab(t.id as any)}
-                className={`doc-pill-tab ${isActive ? 'active' : ''}`}
+                className={`skeuo-btn ${isActive ? 'skeuo-btn-primary pressed' : ''}`}
+                style={{
+                  borderRadius: 14,
+                  padding: '8px 16px',
+                  fontSize: 12,
+                  fontWeight: 700
+                }}
               >
-                <Icon style={{ width: 15, height: 15, color: isActive ? '#38bdf8' : 'currentColor' }} />
+                <Icon style={{ width: 15, height: 15, color: isActive ? '#ffffff' : 'currentColor' }} />
                 <span>{t.label}</span>
                 {t.badge && (
-                  <span style={{ 
+                  <span className="skeuo-status-badge" style={{ 
                     fontSize: 10, 
-                    padding: '1px 6px', 
-                    borderRadius: 99, 
-                    background: isActive ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                    color: isActive ? '#38bdf8' : 'var(--text-tertiary)',
-                    fontWeight: 600
+                    padding: '1px 8px', 
+                    background: isActive ? 'rgba(255, 255, 255, 0.25)' : 'rgba(0, 0, 0, 0.3)',
+                    color: isActive ? '#ffffff' : 'var(--text-tertiary)'
                   }}>
                     {t.badge}
                   </span>
@@ -391,14 +379,14 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
         <div style={{ padding: '28px 32px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 24 }}>
           
           {/* ========================================================================= */}
-          {/* TAB: GRAPH ALGORITHMS (RESTRUCTURED & HIGH LEGIBILITY MATH DESIGN) */}
+          {/* TAB: GRAPH ALGORITHMS */}
           {/* ========================================================================= */}
           {activeTab === 'algo' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               {/* Introduction Banner */}
-              <div className="glass-card" style={{ padding: 20, borderLeft: '4px solid #38bdf8' }}>
+              <div className="skeuo-card" style={{ padding: 22, borderLeft: '4px solid #38bdf8' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                  <ShieldCheck style={{ width: 18, height: 18, color: '#38bdf8' }} />
+                  <ShieldCheck style={{ width: 20, height: 20, color: '#38bdf8' }} />
                   <h4 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
                     Blast Radius & Structural Graph Analytics
                   </h4>
@@ -409,10 +397,10 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
               </div>
 
               {/* ALGORITHM 1: Transitive Blast Radius */}
-              <div className="glass-card" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="skeuo-card" style={{ padding: 26, display: 'flex', flexDirection: 'column', gap: 18 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                   <div>
-                    <span className="badge badge-info" style={{ fontSize: 10, padding: '2px 8px', marginBottom: 6, display: 'inline-block' }}>
+                    <span className="skeuo-status-badge" style={{ fontSize: 10, padding: '3px 10px', color: '#38bdf8', marginBottom: 8, display: 'inline-flex' }}>
                       IMPACT PROPAGATION
                     </span>
                     <h5 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
@@ -429,10 +417,10 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                 </p>
 
                 {/* Mathematical Equation Renderer Box */}
-                <div className="math-formula-box">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
-                    <span className="math-symbol" style={{ color: '#ffffff' }}>B(v)</span>
-                    <span className="math-operator">=</span>
+                <div className="skeuo-slot" style={{ padding: 22, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, flexWrap: 'wrap', justifyContent: 'center', fontFamily: 'JetBrains Mono, monospace' }}>
+                    <span className="math-symbol" style={{ color: '#ffffff', fontSize: 18 }}>B(v)</span>
+                    <span className="math-operator" style={{ fontSize: 18 }}>=</span>
 
                     {/* Summation notation */}
                     <div className="summation-container">
@@ -445,41 +433,41 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                     
                     {/* Fraction: DirectDependents(v, d) / d */}
                     <div className="fraction">
-                      <span className="fraction-numerator">DirectDependents(v, d)</span>
-                      <span className="fraction-denominator">d</span>
+                      <span className="fraction-numerator" style={{ color: '#38bdf8', fontWeight: 700 }}>DirectDependents(v, d)</span>
+                      <span className="fraction-denominator" style={{ color: '#34d399', fontWeight: 700 }}>d</span>
                     </div>
 
                     <span className="math-operator">)</span>
                     <span className="math-operator">×</span>
 
-                    <span style={{ color: '#c084fc', fontWeight: 600, fontSize: 14 }}>ComplexityWeight</span>
+                    <span style={{ color: '#c084fc', fontWeight: 700, fontSize: 14 }}>ComplexityWeight</span>
                   </div>
                 </div>
 
                 {/* Formula Variable Legend Grid */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 4 }}>
-                  <div style={{ background: 'rgba(0,0,0,0.25)', padding: 12, borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
+                  <div className="skeuo-slot" style={{ padding: 14 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8', marginBottom: 4 }}>v (Target Symbol)</div>
                     <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
                       The AST function, class, or route node being modified or evaluated.
                     </div>
                   </div>
 
-                  <div style={{ background: 'rgba(0,0,0,0.25)', padding: 12, borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
+                  <div className="skeuo-slot" style={{ padding: 14 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: '#34d399', marginBottom: 4 }}>d (Dependency Distance)</div>
                     <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
                       Graph traversal depth layer (1 = direct caller, 2+ = transitive dependencies).
                     </div>
                   </div>
 
-                  <div style={{ background: 'rgba(0,0,0,0.25)', padding: 12, borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
+                  <div className="skeuo-slot" style={{ padding: 14 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: '#fbbf24', marginBottom: 4 }}>D (Max Radius Bound)</div>
                     <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
                       Traversal cutoff depth limit (default depth: 5 layers).
                     </div>
                   </div>
 
-                  <div style={{ background: 'rgba(0,0,0,0.25)', padding: 12, borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
+                  <div className="skeuo-slot" style={{ padding: 14 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: '#c084fc', marginBottom: 4 }}>ComplexityWeight</div>
                     <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
                       Cyclomatic complexity & historical git churn factor multiplier.
@@ -487,8 +475,8 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                   </div>
                 </div>
 
-                <div style={{ background: 'rgba(56, 189, 248, 0.08)', padding: '10px 14px', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(56, 189, 248, 0.2)', fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Info style={{ width: 14, height: 14, color: '#38bdf8', flexShrink: 0 }} />
+                <div className="skeuo-slot" style={{ padding: '12px 16px', fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <Info style={{ width: 15, height: 15, color: '#38bdf8', flexShrink: 0 }} />
                   <span>
                     <strong>Practical Insight:</strong> Direct callers (<code style={{ color: '#34d399' }}>d=1</code>) receive 100% impact weight, while 3rd-level transitive dependents (<code style={{ color: '#34d399' }}>d=3</code>) contribute 33.3% to the total risk score.
                   </span>
@@ -496,10 +484,10 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
               </div>
 
               {/* ALGORITHM 2: Tarjan SCC Cycle Detection */}
-              <div className="glass-card" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="skeuo-card" style={{ padding: 26, display: 'flex', flexDirection: 'column', gap: 18 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                   <div>
-                    <span className="badge badge-success" style={{ fontSize: 10, padding: '2px 8px', marginBottom: 6, display: 'inline-block' }}>
+                    <span className="skeuo-status-badge" style={{ fontSize: 10, padding: '3px 10px', color: '#34d399', marginBottom: 8, display: 'inline-flex' }}>
                       CIRCULAR CYCLE DETECTION
                     </span>
                     <h5 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
@@ -507,10 +495,10 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                     </h5>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 99, background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', fontWeight: 600 }}>
+                    <span className="skeuo-status-badge" style={{ fontSize: 11, color: '#34d399' }}>
                       Time: O(|V| + |E|)
                     </span>
-                    <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 99, background: 'rgba(255, 255, 255, 0.08)', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                    <span className="skeuo-status-badge" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
                       Space: O(|V|)
                     </span>
                   </div>
@@ -521,11 +509,11 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                 </p>
 
                 {/* Mathematical Equation Renderer Box */}
-                <div className="math-formula-box">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <div className="skeuo-slot" style={{ padding: 22, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, flexWrap: 'wrap', justifyContent: 'center', fontFamily: 'JetBrains Mono, monospace' }}>
                     <span className="math-symbol" style={{ color: '#34d399' }}>LowLink(v)</span>
                     <span className="math-operator">=</span>
-                    <span style={{ color: '#38bdf8', fontWeight: 600 }}>min</span>
+                    <span style={{ color: '#38bdf8', fontWeight: 700 }}>min</span>
                     <span className="math-operator">(</span>
                     <span style={{ color: 'var(--text-primary)' }}>DiscoveryTime(v)</span>
                     <span className="math-operator">,</span>
@@ -540,14 +528,14 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
 
                 {/* Explanation Card */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                  <div style={{ background: 'rgba(0,0,0,0.25)', padding: 12, borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
+                  <div className="skeuo-slot" style={{ padding: 14 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: '#34d399', marginBottom: 4 }}>LowLink Value</div>
                     <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
                       Smallest node discovery time reachable from vertex <code style={{ color: '#34d399' }}>v</code> through tree or back-edges.
                     </div>
                   </div>
 
-                  <div style={{ background: 'rgba(0,0,0,0.25)', padding: 12, borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
+                  <div className="skeuo-slot" style={{ padding: 14 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8', marginBottom: 4 }}>Directed Edge (v, w)</div>
                     <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
                       Caller/Callee AST dependency edge where module <code style={{ color: '#38bdf8' }}>v</code> imports or invokes function <code style={{ color: '#38bdf8' }}>w</code>.
@@ -556,8 +544,8 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                 </div>
 
                 {activeRepository && (
-                  <div style={{ background: 'rgba(52, 211, 153, 0.08)', padding: '10px 14px', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(52, 211, 153, 0.2)', fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <CheckCircle2 style={{ width: 14, height: 14, color: '#34d399', flexShrink: 0 }} />
+                  <div className="skeuo-slot" style={{ padding: '12px 16px', fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <CheckCircle2 style={{ width: 15, height: 15, color: '#34d399', flexShrink: 0 }} />
                     <span>
                       Active Repository context loaded: <strong>{activeRepository.name}</strong> ({activeRepository.branch ? `Branch: ${activeRepository.branch}` : 'Multi-language AST'})
                     </span>
@@ -571,19 +559,19 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
           {/* TAB 1: ARCHITECTURE & INFRASTRUCTURE TELEMETRY */}
           {/* ========================================================================= */}
           {activeTab === 'overview' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               <div>
-                <h4 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>AST Code Genome Architecture</h4>
+                <h4 style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>AST Code Genome Architecture</h4>
                 <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6, margin: '6px 0 0 0' }}>
                   RepoGenome parses source code ASTs to construct a real-time directed graph connecting functions, classes, database queries, and API endpoints.
                 </p>
               </div>
 
               {/* 3 Pipeline Stages */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
-                <div className="glass-card" style={{ padding: 18, position: 'relative' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+                <div className="skeuo-card" style={{ padding: 20 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <span style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', padding: '2px 6px', background: 'rgba(56, 189, 248, 0.15)', borderRadius: 4 }}>
+                    <span className="skeuo-status-badge" style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8' }}>
                       01
                     </span>
                     <h5 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Tree-Sitter Ingestion</h5>
@@ -593,9 +581,9 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                   </p>
                 </div>
 
-                <div className="glass-card" style={{ padding: 18, position: 'relative' }}>
+                <div className="skeuo-card" style={{ padding: 20 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <span style={{ fontSize: 11, fontWeight: 800, color: '#34d399', padding: '2px 6px', background: 'rgba(52, 211, 153, 0.15)', borderRadius: 4 }}>
+                    <span className="skeuo-status-badge" style={{ fontSize: 11, fontWeight: 800, color: '#34d399' }}>
                       02
                     </span>
                     <h5 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Cypher Graph DB</h5>
@@ -605,9 +593,9 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                   </p>
                 </div>
 
-                <div className="glass-card" style={{ padding: 18, position: 'relative' }}>
+                <div className="skeuo-card" style={{ padding: 20 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <span style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24', padding: '2px 6px', background: 'rgba(251, 191, 36, 0.15)', borderRadius: 4 }}>
+                    <span className="skeuo-status-badge" style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24' }}>
                       03
                     </span>
                     <h5 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Impact & Risk Vectors</h5>
@@ -619,72 +607,79 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
               </div>
 
               {/* Infrastructure Telemetry Panel */}
-              <div className="glass-panel" style={{ padding: 20, borderRadius: 'var(--radius-lg)', border: '1px solid var(--glass-border-hover)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <div className="skeuo-card" style={{ padding: 24 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Activity style={{ width: 18, height: 18, color: '#38bdf8' }} />
-                    <h5 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Live Backend Infrastructure Telemetry</h5>
+                    <Activity style={{ width: 20, height: 20, color: '#38bdf8' }} />
+                    <h5 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Live Backend Infrastructure Telemetry</h5>
                   </div>
                   <button 
                     onClick={fetchTelemetry}
-                    className="icon-btn"
+                    className="skeuo-btn"
                     disabled={loadingTelemetry}
-                    style={{ padding: '6px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, borderRadius: 'var(--radius-sm)' }}
+                    style={{ padding: '6px 14px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}
                   >
                     <RefreshCw style={{ width: 13, height: 13, animation: loadingTelemetry ? 'spin 1s linear infinite' : 'none' }} />
-                    <span>Refresh</span>
+                    <span>Refresh Meters</span>
                   </button>
                 </div>
 
                 {telemetryError ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#ef4444', fontSize: 13 }}>
+                  <div className="skeuo-slot" style={{ padding: 14, color: '#ef4444', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}>
                     <AlertCircle style={{ width: 16, height: 16 }} />
                     <span>{telemetryError}</span>
                   </div>
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
-                    <div style={{ background: 'rgba(0,0,0,0.3)', padding: 14, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>FastAPI Core</div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: telemetry?.status === 'ok' ? '#34d399' : '#fbbf24', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <CheckCircle2 style={{ width: 15, height: 15 }} />
+                    {/* Meter 1 */}
+                    <div className="skeuo-slot" style={{ padding: 16 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 8, fontWeight: 600 }}>FastAPI Core Engine</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: telemetry?.status === 'ok' ? '#34d399' : '#fbbf24', display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span className={`skeuo-led-lens ${telemetry?.status === 'ok' ? 'skeuo-led-lens-active' : 'skeuo-led-lens-warning'}`} />
                         <span>{loadingTelemetry ? 'CHECKING...' : telemetry?.status ? `${telemetry.status.toUpperCase()} (200 OK)` : 'HEALTHY (200 OK)'}</span>
                       </div>
                     </div>
 
-                    <div style={{ background: 'rgba(0,0,0,0.3)', padding: 14, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>PostgreSQL Storage</div>
+                    {/* Meter 2 */}
+                    <div className="skeuo-slot" style={{ padding: 16 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 8, fontWeight: 600 }}>PostgreSQL Relational DB</div>
                       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <Database style={{ width: 15, height: 15, color: '#38bdf8' }} />
-                          <span>{telemetry?.dependencies?.postgres?.latency_ms ?? 0} ms latency</span>
+                          <span>{telemetry?.dependencies?.postgres?.latency_ms ?? 0} ms</span>
                         </div>
-                        <span className={`badge ${telemetry?.dependencies?.postgres?.status === 'ok' ? 'badge-success' : 'badge-warning'}`} style={{ fontSize: 10 }}>
+                        <span className="skeuo-status-badge" style={{ fontSize: 10, padding: '2px 8px' }}>
+                          <span className={`skeuo-led-lens ${telemetry?.dependencies?.postgres?.status === 'ok' ? 'skeuo-led-lens-active' : 'skeuo-led-lens-warning'}`} />
                           {(telemetry?.dependencies?.postgres?.status || 'ok').toUpperCase()}
                         </span>
                       </div>
                     </div>
 
-                    <div style={{ background: 'rgba(0,0,0,0.3)', padding: 14, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>Neo4j Graph Engine</div>
+                    {/* Meter 3 */}
+                    <div className="skeuo-slot" style={{ padding: 16 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 8, fontWeight: 600 }}>Neo4j AST Graph DB</div>
                       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <Server style={{ width: 15, height: 15, color: '#34d399' }} />
-                          <span>{telemetry?.dependencies?.neo4j?.latency_ms ?? 0} ms latency</span>
+                          <span>{telemetry?.dependencies?.neo4j?.latency_ms ?? 0} ms</span>
                         </div>
-                        <span className={`badge ${telemetry?.dependencies?.neo4j?.status === 'ok' ? 'badge-success' : 'badge-warning'}`} style={{ fontSize: 10 }}>
+                        <span className="skeuo-status-badge" style={{ fontSize: 10, padding: '2px 8px' }}>
+                          <span className={`skeuo-led-lens ${telemetry?.dependencies?.neo4j?.status === 'ok' ? 'skeuo-led-lens-active' : 'skeuo-led-lens-warning'}`} />
                           {(telemetry?.dependencies?.neo4j?.status || 'degraded').toUpperCase()}
                         </span>
                       </div>
                     </div>
 
-                    <div style={{ background: 'rgba(0,0,0,0.3)', padding: 14, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>Redis Event Stream</div>
+                    {/* Meter 4 */}
+                    <div className="skeuo-slot" style={{ padding: 16 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 8, fontWeight: 600 }}>Redis Telemetry Bus</div>
                       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <Radio style={{ width: 15, height: 15, color: '#fbbf24' }} />
-                          <span>{telemetry?.dependencies?.redis?.latency_ms ?? 0} ms latency</span>
+                          <span>{telemetry?.dependencies?.redis?.latency_ms ?? 0} ms</span>
                         </div>
-                        <span className={`badge ${telemetry?.dependencies?.redis?.status === 'ok' ? 'badge-success' : 'badge-warning'}`} style={{ fontSize: 10 }}>
+                        <span className="skeuo-status-badge" style={{ fontSize: 10, padding: '2px 8px' }}>
+                          <span className={`skeuo-led-lens ${telemetry?.dependencies?.redis?.status === 'ok' ? 'skeuo-led-lens-active' : 'skeuo-led-lens-warning'}`} />
                           {(telemetry?.dependencies?.redis?.status || 'degraded').toUpperCase()}
                         </span>
                       </div>
@@ -699,7 +694,7 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
           {/* TAB 2: REST API REFERENCE */}
           {/* ========================================================================= */}
           {activeTab === 'api' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                 <div>
                   <h4 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Verified FastAPI REST Endpoints</h4>
@@ -709,21 +704,13 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                 </div>
 
                 {/* Filter buttons */}
-                <div style={{ display: 'flex', gap: 6, background: 'rgba(0,0,0,0.2)', padding: 3, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
+                <div style={{ display: 'flex', gap: 6 }}>
                   {(['ALL', 'GET', 'POST'] as const).map(f => (
                     <button
                       key={f}
                       onClick={() => setApiFilter(f)}
-                      style={{
-                        padding: '4px 12px',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        borderRadius: 'var(--radius-sm)',
-                        border: 'none',
-                        background: apiFilter === f ? 'var(--glass-bg-hover)' : 'transparent',
-                        color: apiFilter === f ? 'var(--text-primary)' : 'var(--text-tertiary)',
-                        cursor: 'pointer'
-                      }}
+                      className={`skeuo-btn ${apiFilter === f ? 'skeuo-btn-primary pressed' : ''}`}
+                      style={{ padding: '5px 14px', fontSize: 11, fontWeight: 700 }}
                     >
                       {f}
                     </button>
@@ -736,10 +723,10 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                 const isTesting = testingEndpoint === ep.path;
 
                 return (
-                  <div key={ep.path} className="glass-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div key={ep.path} className="skeuo-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span className={`badge ${ep.method === 'GET' ? 'badge-success' : 'badge-info'}`} style={{ fontWeight: 700 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <span className="skeuo-status-badge" style={{ color: ep.method === 'GET' ? '#34d399' : '#38bdf8', fontWeight: 800 }}>
                           {ep.method}
                         </span>
                         <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -752,17 +739,17 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                           <button
                             onClick={() => testApiEndpoint(ep.path)}
                             disabled={isTesting}
-                            className="icon-btn"
-                            style={{ padding: '4px 10px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 5, borderRadius: 'var(--radius-sm)' }}
+                            className="skeuo-btn"
+                            style={{ padding: '5px 12px', fontSize: 11 }}
                           >
-                            <Play style={{ width: 11, height: 11, color: '#34d399' }} />
+                            <Play style={{ width: 12, height: 12, color: '#34d399' }} />
                             <span>{isTesting ? 'Testing...' : 'Test Live'}</span>
                           </button>
                         )}
                         <button
                           onClick={() => copySnippet(`curl -X ${ep.method} http://localhost:8000${ep.path}`, ep.path)}
-                          className="icon-btn"
-                          style={{ padding: '4px 10px', fontSize: 11, borderRadius: 'var(--radius-sm)' }}
+                          className="skeuo-btn"
+                          style={{ padding: '5px 12px', fontSize: 11 }}
                         >
                           {copiedEndpoint === ep.path ? <Check style={{ width: 12, height: 12, color: '#34d399' }} /> : <Copy style={{ width: 12, height: 12 }} />}
                           <span>{copiedEndpoint === ep.path ? 'Copied' : 'Copy cURL'}</span>
@@ -776,7 +763,7 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
 
                     {/* Live Test Output Panel */}
                     {testResult && (
-                      <div style={{ background: 'rgba(15, 23, 42, 0.7)', padding: 12, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)', fontSize: 12 }}>
+                      <div className="skeuo-slot" style={{ padding: 14, fontSize: 12 }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                           <span style={{ color: testResult.status < 400 ? '#34d399' : '#ef4444', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
                             <CheckCircle2 style={{ width: 14, height: 14 }} />
@@ -809,12 +796,8 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                 </div>
                 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, padding: '4px 10px', background: 'rgba(0,0,0,0.2)', borderRadius: 99, border: '1px solid var(--glass-border)' }}>
-                    <span style={{ 
-                      width: 8, height: 8, borderRadius: '50%', 
-                      background: wsStatus === 'connected' ? '#34d399' : wsStatus === 'connecting' ? '#fbbf24' : '#ef4444',
-                      boxShadow: wsStatus === 'connected' ? '0 0 8px #34d399' : 'none'
-                    }} />
+                  <div className="skeuo-status-badge">
+                    <span className={`skeuo-led-lens ${wsStatus === 'connected' ? 'skeuo-led-lens-active' : wsStatus === 'connecting' ? 'skeuo-led-lens-warning' : 'skeuo-led-lens-danger'}`} />
                     <span style={{ color: wsStatus === 'connected' ? '#34d399' : wsStatus === 'connecting' ? '#fbbf24' : '#ef4444' }}>
                       {wsStatus.toUpperCase()}
                     </span>
@@ -823,8 +806,8 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                   <button
                     onClick={sendWsPing}
                     disabled={wsStatus !== 'connected'}
-                    className="icon-btn"
-                    style={{ padding: '6px 12px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 6, borderRadius: 'var(--radius-sm)' }}
+                    className="skeuo-btn skeuo-btn-primary"
+                    style={{ padding: '6px 14px', fontSize: 11 }}
                   >
                     <Send style={{ width: 12, height: 12 }} />
                     <span>Send Ping</span>
@@ -832,8 +815,8 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
 
                   <button
                     onClick={clearWsLogs}
-                    className="icon-btn"
-                    style={{ padding: '6px 12px', fontSize: 11, borderRadius: 'var(--radius-sm)' }}
+                    className="skeuo-btn"
+                    style={{ padding: '6px 14px', fontSize: 11 }}
                   >
                     <span>Clear Stream</span>
                   </button>
@@ -842,25 +825,23 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
 
               {/* Terminal Frame */}
               <div 
+                className="skeuo-slot"
                 style={{ 
-                  background: 'rgba(15, 23, 42, 0.85)', 
-                  borderRadius: 'var(--radius-lg)', 
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  padding: 16,
-                  minHeight: 300,
-                  maxHeight: 400,
+                  padding: 18,
+                  minHeight: 320,
+                  maxHeight: 420,
                   overflowY: 'auto',
                   fontFamily: 'JetBrains Mono, monospace',
                   fontSize: 12,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 10,
-                  boxShadow: 'inset 0 2px 10px rgba(0, 0, 0, 0.5)'
+                  borderRadius: 18
                 }}
               >
                 {wsLogs.length === 0 ? (
                   <div style={{ color: 'var(--text-tertiary)', textAlign: 'center', padding: '60px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-                    <Terminal style={{ width: 28, height: 28, color: '#38bdf8', opacity: 0.6 }} />
+                    <Terminal style={{ width: 28, height: 28, color: '#38bdf8', opacity: 0.7 }} />
                     <span>Listening for live WebSocket events... (Click "Send Ping" to trigger test frames)</span>
                   </div>
                 ) : (
@@ -868,7 +849,7 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
                     <div key={log.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 8, borderBottom: '1px dashed rgba(255,255,255,0.08)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span style={{ color: 'var(--text-tertiary)', fontSize: 10 }}>[{log.time}]</span>
-                        <span className={`badge ${log.type === 'PING_SENT' ? 'badge-info' : 'badge-success'}`} style={{ fontSize: 9, padding: '1px 6px' }}>
+                        <span className="skeuo-status-badge" style={{ fontSize: 9, padding: '1px 6px', color: log.type === 'PING_SENT' ? '#38bdf8' : '#34d399' }}>
                           {log.type}
                         </span>
                       </div>

@@ -1,7 +1,7 @@
 import structlog
 from typing import Dict, Any, List
-from app.infrastructure.postgres.session import get_db_session
-from app.infrastructure.redis.client import redis_client
+from app.infrastructure.postgres.session import get_db
+from app.infrastructure.redis.client import get_redis_client
 import json
 
 logger = structlog.get_logger(__name__)
@@ -21,10 +21,20 @@ class JobStateMachine:
         logger.bind(job_id=job_id).info(f"Transitioning to {new_status}", progress=progress, message=message)
         
         # Publish to redis for real-time progress
-        await redis_client.publish(
-            f"job_updates:{job_id}",
-            json.dumps({"status": new_status, "progress": progress, "message": message})
-        )
+        try:
+            client = get_redis_client()
+            if client:
+                await client.publish(
+                    f"job_updates:{job_id}",
+                    json.dumps({
+                        "job_id": job_id,
+                        "status": new_status,
+                        "progress": progress,
+                        "message": message
+                    })
+                )
+        except Exception as e:
+            logger.warning("Failed to publish job state transition to Redis", error=str(e))
         
         # In a complete implementation, this would update PostgreSQL via AsyncSession.
         # e.g. async with get_db_session() as session: ...

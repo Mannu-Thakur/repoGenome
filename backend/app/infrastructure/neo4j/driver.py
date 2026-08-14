@@ -16,6 +16,8 @@ Neo4jDriver = Any
 
 async def get_driver() -> AsyncDriver:
     global _driver
+    if AsyncGraphDatabase is None:
+        raise RuntimeError("Neo4j driver library is not installed")
     if _driver is None:
         _driver = AsyncGraphDatabase.driver(
             settings.neo4j.uri,

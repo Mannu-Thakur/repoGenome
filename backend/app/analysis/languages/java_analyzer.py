@@ -29,6 +29,9 @@ class JavaAnalyzer(LanguageAnalyzer):
             self.parser = None
 
     def parse(self, source_code: str, file_path: str) -> Any:
+        # Fixed: guard against None parser when tree-sitter-java binary is unavailable
+        if self.parser is None:
+            return None
         return self.parser.parse(bytes(source_code, "utf8"))
 
     def _get_location(self, node: Any) -> Location:

@@ -33,4 +33,5 @@ async def cancel_job(job_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
             "status": updated_job.status.value if hasattr(updated_job.status, 'value') else str(updated_job.status)
         }
     except Exception as e:
-        return {"job_id": str(job_id), "status": "CANCELLED"}
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to cancel job: {str(e)}")

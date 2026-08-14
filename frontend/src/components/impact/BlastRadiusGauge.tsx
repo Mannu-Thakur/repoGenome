@@ -25,7 +25,9 @@ export const BlastRadiusGauge: React.FC<BlastRadiusGaugeProps> = ({
   hasAnalyzed = false
 }) => {
   // Standardize score to integer 0-100
-  const scoreVal = score <= 1 && score > 0 ? Math.round(score * 100) : Math.round(score || 0);
+  const scoreVal = score <= 1.0 && score > 0 && !Number.isInteger(score) 
+    ? Math.round(score * 100) 
+    : Math.round(score || 0);
 
   // Compute risk level if not explicitly provided
   let computedRisk = riskLevel;
@@ -58,7 +60,7 @@ export const BlastRadiusGauge: React.FC<BlastRadiusGaugeProps> = ({
   // SVG Gauge dimensions
   const radius = 64;
   const strokeWidth = 9;
-  const normalizedRadius = radius - strokeWidth * 2;
+  const normalizedRadius = radius - strokeWidth / 2;
   const circumference = normalizedRadius * 2 * Math.PI;
   const strokeDashoffset = circumference - (scoreVal / 100) * circumference;
 

@@ -47,9 +47,12 @@ class SymbolExtractor:
 
         try:
             tree = analyzer.parse(source_code, file_path)
-            symbols = analyzer.extract_symbols(tree, source_code, file_path, repo_version_id)
-            imports = analyzer.extract_imports(tree, source_code, file_path)
-            calls = analyzer.extract_calls(tree, source_code, file_path)
+            if tree is not None:
+                symbols = analyzer.extract_symbols(tree, source_code, file_path, repo_version_id)
+                imports = analyzer.extract_imports(tree, source_code, file_path)
+                calls = analyzer.extract_calls(tree, source_code, file_path)
+            else:
+                symbols, imports, calls = [], [], []
         except Exception as e:
             logger.error("extraction_failed", file_path=file_path, error=str(e))
             symbols = []
