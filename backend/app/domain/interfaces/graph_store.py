@@ -1,0 +1,6 @@
+from typing import Protocol, Any, runtime_checkable
+
+@runtime_checkable
+class GraphStore(Protocol):
+    async def execute_query(self, query: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]: ...
+    async def close(self) -> None: ...

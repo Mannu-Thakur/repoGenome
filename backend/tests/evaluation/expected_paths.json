@@ -1,0 +1,10 @@
+{
+    "q1": {
+        "nodes": ["PaymentService", "StripeClient"],
+        "relationships": ["DEPENDS_ON"]
+    },
+    "q2": {
+        "nodes": ["processPayment", "OrderManager", "NotificationService"],
+        "relationships": ["CALLS"]
+    }
+}

@@ -1,0 +1,12 @@
+[
+    {
+        "id": "q1",
+        "question": "What is the architecture of the payment service?",
+        "intent": "ARCHITECTURE"
+    },
+    {
+        "id": "q2",
+        "question": "If I change processPayment, what gets affected?",
+        "intent": "IMPACT"
+    }
+]

@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: repogenome-worker
+  labels:
+    app: repogenome-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: repogenome-worker
+  template:
+    metadata:
+      labels:
+        app: repogenome-worker
+    spec:
+      containers:
+        - name: worker
+          image: repogenome-worker:latest
+          command: ["celery", "-A", "app.workers.tasks", "worker", "-l", "info"]
+          envFrom:
+            - configMapRef:
+                name: repogenome-config
+          resources:
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+            requests:
+              cpu: "1"
+              memory: "1Gi"

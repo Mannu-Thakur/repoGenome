@@ -1,0 +1,120 @@
+import os
+import socket
+import ipaddress
+import secrets
+import hashlib
+from urllib.parse import urlparse
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+from jose import jwt, JWTError
+try:
+    from passlib.context import CryptContext
+    pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+except ImportError:
+    pwd_context = None
+
+from pydantic import BaseModel
+from app.core.config import settings
+from app.core.exceptions import AuthenticationError, SSRFProtectionError, ArchiveSecurityError
+
+class TokenPayload(BaseModel):
+    sub: str
+    exp: datetime
+    type: Literal['access', 'refresh']
+    jti: str
+
+def create_access_token(subject: str, expires_delta: timedelta | None = None) -> str:
+    if expires_delta:
+        expire = datetime.now(timezone.utc) + expires_delta
+    else:
+        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.security.access_token_expire_minutes)
+    
+    to_encode = {
+        "exp": expire,
+        "sub": str(subject),
+        "type": "access",
+        "jti": secrets.token_urlsafe(16)
+    }
+    encoded_jwt = jwt.encode(to_encode, settings.security.jwt_secret_key, algorithm=settings.security.jwt_algorithm)
+    return encoded_jwt
+
+def create_refresh_token(subject: str) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(days=settings.security.refresh_token_expire_days)
+    to_encode = {
+        "exp": expire,
+        "sub": str(subject),
+        "type": "refresh",
+        "jti": secrets.token_urlsafe(16)
+    }
+    encoded_jwt = jwt.encode(to_encode, settings.security.jwt_secret_key, algorithm=settings.security.jwt_algorithm)
+    return encoded_jwt
+
+def verify_token(token: str) -> TokenPayload:
+    try:
+        payload = jwt.decode(token, settings.security.jwt_secret_key, algorithms=[settings.security.jwt_algorithm])
+        token_data = TokenPayload(**payload)
+        
+        if token_data.exp < datetime.now(timezone.utc):
+            raise AuthenticationError("Token expired")
+            
+        return token_data
+    except JWTError:
+        raise AuthenticationError("Invalid token")
+    except ValueError:
+        raise AuthenticationError("Invalid token payload structure")
+
+def hash_password(plain: str) -> str:
+    if pwd_context is not None:
+        return pwd_context.hash(plain)
+    salt = secrets.token_bytes(16)
+    key = hashlib.pbkdf2_hmac('sha256', plain.encode('utf-8'), salt, 100000)
+    return f"pbkdf2_sha256${salt.hex()}${key.hex()}"
+
+def verify_password(plain: str, hashed: str) -> bool:
+    if pwd_context is not None and not hashed.startswith("pbkdf2_sha256$"):
+        try:
+            return pwd_context.verify(plain, hashed)
+        except Exception:
+            pass
+    parts = hashed.split('$')
+    if len(parts) == 3 and parts[0] == "pbkdf2_sha256":
+        salt = bytes.fromhex(parts[1])
+        expected_key = parts[2]
+        key = hashlib.pbkdf2_hmac('sha256', plain.encode('utf-8'), salt, 100000)
+        return secrets.compare_digest(key.hex(), expected_key)
+    return False
+
+def generate_api_key() -> tuple[str, str]:
+    raw_key = f"rg_{secrets.token_urlsafe(32)}"
+    hashed_key = hashlib.sha256(raw_key.encode()).hexdigest()
+    return raw_key, hashed_key
+
+def validate_repository_url(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme not in ('https', 'git'):
+        raise SSRFProtectionError(f"Blocked scheme: {parsed.scheme}")
+    hostname = parsed.hostname
+    if not hostname:
+        raise SSRFProtectionError("Invalid hostname")
+        
+    try:
+        addr_info = socket.getaddrinfo(hostname, 443)
+    except socket.gaierror:
+        raise SSRFProtectionError("Cannot resolve hostname")
+        
+    blocked_networks = [ipaddress.ip_network(r) for r in settings.security.ssrf_blocked_ranges]
+    
+    for info in addr_info:
+        ip = ipaddress.ip_address(info[4][0])
+        for blocked in blocked_networks:
+            if ip in blocked:
+                raise SSRFProtectionError(f"IP {ip} is in blocked range {blocked}")
+    return url
+
+def validate_archive_member(member_path: str, extraction_root: str) -> None:
+    if ".." in member_path or member_path.startswith("/") or member_path.startswith("\\\\"):
+        raise ArchiveSecurityError("Invalid path traversal detected")
+        
+    target_path = os.path.abspath(os.path.join(extraction_root, member_path))
+    if not target_path.startswith(os.path.abspath(extraction_root)):
+        raise ArchiveSecurityError("Path extracts outside target directory")

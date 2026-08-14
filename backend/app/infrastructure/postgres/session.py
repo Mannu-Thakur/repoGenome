@@ -1,0 +1,89 @@
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from app.core.config import settings
+import app.domain.models  # ensure models registered
+from app.infrastructure.postgres.base import Base
+
+_engine: AsyncEngine | None = None
+_session_factory: async_sessionmaker[AsyncSession] | None = None
+
+def get_engine() -> AsyncEngine:
+    global _engine
+    if _engine is None:
+        import os
+        db_url = settings.database.url or os.environ.get("DATABASE_URL") or "sqlite+aiosqlite:///./repogenome.db"
+
+        if "sqlite" in db_url:
+            _engine = create_async_engine(
+                db_url,
+                echo=False,
+            )
+        else:
+            _engine = create_async_engine(
+                db_url,
+                pool_size=settings.database.pool_size,
+                max_overflow=settings.database.max_overflow,
+                pool_timeout=settings.database.pool_timeout,
+                pool_recycle=settings.database.pool_recycle,
+                pool_pre_ping=True,
+                echo=settings.debug,
+            )
+    return _engine
+
+async def init_db() -> None:
+    engine = get_engine()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    
+    # Auto-index initial codebase repository
+    try:
+        from app.application.services.indexer import CodebaseIndexer
+        async with get_session_factory()() as session:
+            indexer = CodebaseIndexer(session)
+            await indexer.ensure_default_repository()
+    except Exception as e:
+        import structlog
+        structlog.get_logger(__name__).error("Failed auto-indexing default repository", error=str(e))
+
+
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    global _session_factory
+    if _session_factory is None:
+        _session_factory = async_sessionmaker(
+            get_engine(),
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autocommit=False,
+            autoflush=False,
+        )
+    return _session_factory
+
+async def dispose_engine() -> None:
+    global _engine
+    if _engine is not None:
+        await _engine.dispose()
+        _engine = None
+
+async def get_db():
+    async with get_session_factory()() as session:
+        try:
+            yield session
+        finally:
+            await session.close()
+
+async def check_db_health() -> tuple[bool, float]:
+    """Returns (is_healthy, latency_ms). Used by health endpoint."""
+    import time
+    from sqlalchemy import text
+    start = time.monotonic()
+    try:
+        async with get_session_factory()() as session:
+            await session.execute(text('SELECT 1'))
+        return True, (time.monotonic() - start) * 1000
+    except Exception:
+        return False, -1.0
+

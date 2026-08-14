@@ -1,0 +1,17 @@
+.env
+__pycache__
+.mypy_cache
+.ruff_cache
+.pytest_cache
+*.pyc
+venv/
+.venv/
+dist/
+build/
+*.egg-info
+/secrets/
+/workspaces/
+.coverage
+htmlcov/
+*.pem
+node_modules/

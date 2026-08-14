@@ -1,0 +1,352 @@
+import React, { useState, useEffect, useRef } from 'react';
+import ArchitectureGraph, { ArchitectureGraphRef } from '../components/graph/ArchitectureGraph';
+import GraphControls from '../components/graph/GraphControls';
+import NodeInspector from '../components/graph/NodeInspector';
+import PathFinder from '../components/graph/PathFinder';
+import useAppStore from '../store/useAppStore';
+import { getGraphNodes } from '../api/graph';
+import { listRepositories } from '../api/repos';
+
+const GraphExplorerView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'system' | 'api' | 'call'>('system');
+  const activeRepository = useAppStore((state) => state.activeRepository);
+  const setActiveRepository = useAppStore((state) => state.setActiveRepository);
+  const setRepositories = useAppStore((state) => state.setRepositories);
+  const setActiveTabGlobal = useAppStore((state) => state.setActiveTab);
+  const setSelectedImpactTarget = useAppStore((state) => state.setSelectedImpactTarget);
+
+  const [graphNodes, setGraphNodes] = useState<any[]>([]);
+  const [graphEdges, setGraphEdges] = useState<any[]>([]);
+  const [selectedNode, setSelectedNode] = useState<any | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [layoutName, setLayoutName] = useState<string>('cose');
+  const [pathMessage, setPathMessage] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const graphRef = useRef<ArchitectureGraphRef>(null);
+
+  const showToast = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => setActionToast(null), 2500);
+  };
+
+  // Initial load repositories if none active
+  useEffect(() => {
+    if (!activeRepository) {
+      listRepositories()
+        .then((repos) => {
+          if (Array.isArray(repos) && repos.length > 0) {
+            setRepositories(repos);
+            setActiveRepository(repos[0]);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [activeRepository, setActiveRepository, setRepositories]);
+
+  // Load graph nodes whenever activeRepository changes
+  useEffect(() => {
+    let isMounted = true;
+    if (!activeRepository?.id) {
+      return;
+    }
+
+    setIsLoading(true);
+    getGraphNodes(activeRepository.id)
+      .then((res: any) => {
+        if (isMounted && res && Array.isArray(res.nodes) && res.nodes.length > 0) {
+          setGraphNodes(res.nodes);
+          setGraphEdges(Array.isArray(res.edges) ? res.edges : []);
+          if (!selectedNode) {
+            setSelectedNode(res.nodes[0]);
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+
+    return () => { isMounted = false; };
+  }, [activeRepository?.id]);
+
+  // Filter based on active tab
+  useEffect(() => {
+    if (!graphRef.current) return;
+    if (activeTab === 'api') {
+      graphRef.current.filterNodes('api');
+    } else if (activeTab === 'call') {
+      graphRef.current.filterNodes('function');
+    } else {
+      graphRef.current.filterNodes('');
+    }
+  }, [activeTab]);
+
+  const handleFindPath = (source: string, target: string) => {
+    if (graphRef.current) {
+      const found = graphRef.current.findShortestPath(source, target);
+      if (!found) {
+        setPathMessage(`No direct path found between "${source}" and "${target}"`);
+        setTimeout(() => setPathMessage(null), 4000);
+      } else {
+        setPathMessage(null);
+      }
+    }
+  };
+
+  const handleRunImpact = (nodeTarget: string) => {
+    setSelectedImpactTarget(nodeTarget);
+    setActiveTabGlobal('impact-analysis');
+  };
+
+  const [isPathFinderOpen, setIsPathFinderOpen] = useState<boolean>(true);
+  const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
+  const [selectedFilterType, setSelectedFilterType] = useState<string>('ALL');
+
+  const handleFilterTypeChange = (type: string) => {
+    setSelectedFilterType(type);
+    if (graphRef.current) {
+      if (type === 'ALL') {
+        graphRef.current.filterNodes('');
+      } else {
+        graphRef.current.filterNodes(type);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (graphRef.current) {
+        graphRef.current.resize();
+      }
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [isFullScreen]);
+
+  const handleResetLayout = () => {
+    setSelectedFilterType('ALL');
+    setPathMessage(null);
+    if (graphRef.current) {
+      graphRef.current.filterNodes('');
+      graphRef.current.setLayout(layoutName);
+      graphRef.current.fit();
+    }
+  };
+
+  const containerStyle: React.CSSProperties = isFullScreen ? {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 1000,
+    height: '100vh',
+    width: '100vw',
+    borderRadius: 0,
+    background: 'var(--bg-deep)',
+    display: 'flex',
+    flexDirection: 'column'
+  } : {
+    flex: 1,
+    height: '100%',
+    minHeight: 0,
+    width: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+    borderRadius: 14,
+    border: '1px solid var(--glass-border)',
+    background: 'var(--bg-base)',
+    position: 'relative',
+    overflow: 'hidden'
+  };
+
+  return (
+    <div className="animate-fade-in" style={containerStyle}>
+      {/* Top Controls Bar */}
+      <div style={{
+        background: 'var(--bg-base)',
+        backdropFilter: 'blur(20px)',
+        borderBottom: '1px solid var(--glass-border)',
+        padding: '10px 20px',
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 10,
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        zIndex: 10
+      }}>
+        <div style={{ display: 'flex', gap: 6, background: 'var(--bg-deep)', padding: 4, borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
+          {[
+            { id: 'system', label: 'System Overview' },
+            { id: 'api', label: 'API Map' },
+            { id: 'call', label: 'Call Graph' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`filter-tab ${activeTab === tab.id ? 'active' : ''}`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Fully Interactive Graph Controls */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            onClick={() => setIsPathFinderOpen(!isPathFinderOpen)}
+            className="btn-ghost"
+            style={{ fontSize: 12, padding: '5px 10px' }}
+          >
+            {isPathFinderOpen ? 'Hide Path Finder' : 'Show Path Finder'}
+          </button>
+          <GraphControls
+            layout={layoutName}
+            isFullScreen={isFullScreen}
+            onMaximizeToggle={() => {
+              setIsFullScreen(!isFullScreen);
+              showToast(!isFullScreen ? 'Entered Fullscreen View' : 'Exited Fullscreen');
+            }}
+            selectedFilterType={selectedFilterType}
+            onFilterTypeChange={(t) => {
+              handleFilterTypeChange(t);
+              showToast(`Filtered by ${t}`);
+            }}
+            onReset={() => {
+              handleResetLayout();
+              showToast('Reset Graph Layout & View');
+            }}
+            onLayoutChange={(l) => {
+              setLayoutName(l);
+              graphRef.current?.setLayout(l);
+              showToast(`Applied ${l} Layout`);
+            }}
+            onZoomIn={() => {
+              graphRef.current?.zoomIn();
+              showToast('Zoomed In (+35%)');
+            }}
+            onZoomOut={() => {
+              graphRef.current?.zoomOut();
+              showToast('Zoomed Out (-28%)');
+            }}
+            onFit={() => {
+              graphRef.current?.fit();
+              showToast('Centered & Fitted Canvas');
+            }}
+            onSearch={(term) => graphRef.current?.filterNodes(term)}
+          />
+        </div>
+      </div>
+
+      {/* Main Canvas Area */}
+      <div style={{ flex: 1, position: 'relative', display: 'flex', overflow: 'hidden', background: 'var(--bg-deep)' }}>
+        {/* Floating Action Toast Notification */}
+        {actionToast && (
+          <div style={{
+            position: 'absolute',
+            top: 20,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 300,
+            background: 'var(--bg-surface-elevated)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            border: '1px solid var(--glass-border-hover)',
+            boxShadow: 'var(--glass-shadow-lg)',
+            borderRadius: 'var(--radius-full)',
+            padding: '6px 16px',
+            fontSize: 12,
+            fontWeight: 600,
+            color: 'var(--accent-hover)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            pointerEvents: 'none'
+          }} className="animate-fade-in">
+            <span className="pulse-dot" style={{ width: 6, height: 6 }} />
+            <span>{actionToast}</span>
+          </div>
+        )}
+
+        {/* Left Floating PathFinder Panel */}
+        {isPathFinderOpen && (
+          <div style={{
+            position: 'absolute',
+            top: 16,
+            left: 16,
+            zIndex: 10,
+            width: 'calc(100% - 32px)',
+            maxWidth: 310,
+            maxHeight: 'calc(100% - 32px)',
+            overflowY: 'auto',
+            background: 'var(--bg-surface)',
+            backdropFilter: 'blur(24px)',
+            border: '1px solid var(--glass-border-hover)',
+            borderRadius: 'var(--radius-lg)',
+            padding: 16,
+            boxShadow: 'var(--glass-shadow-lg)'
+          }}>
+            <PathFinder availableNodes={graphNodes} onFindPath={handleFindPath} />
+            {pathMessage && (
+              <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 'var(--radius-sm)', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#fca5a5', fontSize: 11 }}>
+                {pathMessage}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Center Graph Canvas */}
+        <div style={{ flex: 1, height: '100%', width: '100%', position: 'relative' }}>
+          {isLoading ? (
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: 12 }}>
+              <div className="pulse-dot" style={{ width: 14, height: 14 }} />
+              <span style={{ fontSize: 14, fontWeight: 500 }}>Loading AST Architecture Graph...</span>
+            </div>
+          ) : (
+            <ArchitectureGraph
+              ref={graphRef}
+              nodes={graphNodes}
+              edges={graphEdges}
+              layoutName={layoutName}
+              onNodeSelect={(node) => setSelectedNode(node)}
+            />
+          )}
+        </div>
+
+        {/* Right Floating NodeInspector Panel */}
+        {selectedNode && (
+          <div style={{
+            position: 'absolute',
+            top: 16,
+            right: 16,
+            bottom: 16,
+            zIndex: 10,
+            width: 'calc(100% - 32px)',
+            maxWidth: 350,
+            background: 'var(--bg-surface)',
+            backdropFilter: 'blur(24px)',
+            border: '1px solid var(--glass-border-hover)',
+            borderRadius: 'var(--radius-lg)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            boxShadow: 'var(--glass-shadow-lg)'
+          }}>
+            <NodeInspector 
+              node={selectedNode} 
+              onClose={() => setSelectedNode(null)} 
+              onRunImpact={handleRunImpact}
+              onSelectRelatedNode={(relatedId) => {
+                const targetNode = graphNodes.find(n => n.id === relatedId || n.name === relatedId);
+                if (targetNode) {
+                  setSelectedNode(targetNode);
+                }
+              }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default GraphExplorerView;
+
+

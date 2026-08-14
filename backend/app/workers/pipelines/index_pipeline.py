@@ -1,0 +1,62 @@
+import structlog
+from app.workers.pipelines.state_machine import JobStateMachine
+from app.workers.pipelines.stages.base_stage import PipelineContext
+from app.workers.pipelines.stages.fetch import FetchStage
+from app.workers.pipelines.stages.clone import CloneStage
+from app.workers.pipelines.stages.normalize import NormalizeStage
+from app.workers.pipelines.stages.language_detect import LanguageDetectStage
+from app.workers.pipelines.stages.parse import ParseStage
+from app.workers.pipelines.stages.symbol_extraction import SymbolExtractionStage
+from app.workers.pipelines.stages.import_analysis import ImportAnalysisStage
+from app.workers.pipelines.stages.call_analysis import CallAnalysisStage
+from app.workers.pipelines.stages.api_analysis import ApiAnalysisStage
+from app.workers.pipelines.stages.database_analysis import DatabaseAnalysisStage
+from app.workers.pipelines.stages.event_analysis import EventAnalysisStage
+from app.workers.pipelines.stages.git_analysis import GitAnalysisStage
+from app.workers.pipelines.stages.graph_build import GraphBuildStage
+from app.workers.pipelines.stages.risk_analysis import RiskAnalysisStage
+from app.workers.pipelines.stages.embedding import EmbeddingStage
+from app.workers.pipelines.stages.finalization import FinalizationStage
+
+logger = structlog.get_logger(__name__)
+
+class IndexPipeline:
+    def __init__(self):
+        self.state_machine = JobStateMachine()
+        self.stages = [
+            FetchStage(),
+            CloneStage(),
+            NormalizeStage(),
+            LanguageDetectStage(),
+            ParseStage(),
+            SymbolExtractionStage(),
+            ImportAnalysisStage(),
+            CallAnalysisStage(),
+            ApiAnalysisStage(),
+            DatabaseAnalysisStage(),
+            EventAnalysisStage(),
+            GitAnalysisStage(),
+            GraphBuildStage(),
+            RiskAnalysisStage(),
+            EmbeddingStage(),
+            FinalizationStage()
+        ]
+
+    async def execute(self, job_id: str) -> None:
+        logger.bind(job_id=job_id).info("Starting IndexPipeline")
+        await self.state_machine.transition(job_id, "IN_PROGRESS", progress=0, message="Pipeline started")
+        
+        context = PipelineContext(job_id=job_id)
+        total_stages = len(self.stages)
+        
+        for i, stage in enumerate(self.stages):
+            progress = int(((i + 1) / total_stages) * 100)
+            await self.state_machine.transition(job_id, "IN_PROGRESS", progress=progress, message=f"Executing {stage.name}")
+            
+            result = await stage.execute(context)
+            if not result.success:
+                logger.bind(job_id=job_id, stage=stage.name).error(f"Stage failed: {result.message}", exc_info=result.error)
+                await self.state_machine.transition(job_id, "FAILED", progress=progress, message=f"Stage {stage.name} failed: {result.message}")
+                return
+                
+        logger.bind(job_id=job_id).info("IndexPipeline completed successfully")

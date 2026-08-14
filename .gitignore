@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+venv/
+.venv/
+env/
+
+# Environment Variables & Secrets
+.env
+.env.local
+*.pem
+
+# Database & Storage
+*.sqlite
+*.db
+repogenome.db
+test_clone/
+/secrets/
+/workspaces/
+
+# Python Cache & Build
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Frontend Build & IDE
+frontend/dist/
+frontend/node_modules/
+.vscode/
+.idea/
+.DS_Store

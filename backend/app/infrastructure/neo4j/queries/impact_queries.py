@@ -1,0 +1,46 @@
+class ImpactQueries:
+    def __init__(self, driver):
+        self.driver = driver
+        
+    async def traverse_impact(
+        self,
+        root_id: str,
+        max_depth: int,
+        rel_types: list[str],
+    ) -> list[dict]:
+        rel_pattern = '|'.join(rel_types) if rel_types else 'CALLS'
+        async with self.driver.session() as session:
+            result = await session.run(f"""
+                MATCH path = (root {{id: $root_id}})<-[:{rel_pattern}*1..$max_depth]-(affected)
+                RETURN DISTINCT affected,
+                       length(path) AS depth,
+                       labels(affected) AS node_labels,
+                       [r IN relationships(path) | type(r)] AS rel_path
+                ORDER BY depth
+                LIMIT 500
+            """, {"root_id": root_id, "max_depth": max_depth})
+            return [{
+                "id": r["affected"]["id"],
+                "name": r["affected"].get("name", ""),
+                "labels": r["node_labels"],
+                "depth": r["depth"],
+                "rel_path": r["rel_path"],
+            } async for r in result]
+
+    async def find_affected_tests(self, symbol_ids: list[str]) -> list[dict]:
+        async with self.driver.session() as session:
+            result = await session.run("""
+                UNWIND $symbol_ids AS sid
+                MATCH (test:Symbol)-[:TESTS]->(s:Symbol {id: sid})
+                RETURN DISTINCT test.id AS test_id, test.name AS name, test.qualified_name AS qualified_name, test.file_path AS file_path
+            """, {"symbol_ids": symbol_ids})
+            return [dict(r) async for r in result]
+
+    async def find_affected_apis(self, symbol_ids: list[str]) -> list[dict]:
+        async with self.driver.session() as session:
+            result = await session.run("""
+                UNWIND $symbol_ids AS sid
+                MATCH (api:ApiEndpoint)-[:HANDLED_BY|CALLS*0..3]->(s:Symbol {id: sid})
+                RETURN DISTINCT api.id AS api_id, api.method AS method, api.path AS path
+            """, {"symbol_ids": symbol_ids})
+            return [dict(r) async for r in result]

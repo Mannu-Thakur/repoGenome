@@ -1,0 +1,113 @@
+from uuid import UUID
+from datetime import datetime, timezone
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.infrastructure.postgres.repositories.base_repository import BaseRepository
+from app.domain.models import IndexJob
+from app.domain.enums import JobStatus, JobType
+from app.core.exceptions import ConflictError
+
+class IndexJobRepository(BaseRepository[IndexJob]):
+    def __init__(self, session: AsyncSession):
+        super().__init__(session, IndexJob)
+    
+    async def create_job(
+        self,
+        repository_id: UUID,
+        job_type: JobType,
+        trigger: str,
+        commit_sha: str,
+        base_commit_sha: str | None = None
+    ) -> IndexJob:
+        return await super().create(
+            repository_id=repository_id,
+            job_type=job_type,
+            trigger=trigger,
+            commit_sha=commit_sha,
+            base_commit_sha=base_commit_sha,
+            status=JobStatus.PENDING
+        )
+    
+    async def get_active_job(self, repository_id: UUID) -> IndexJob | None:
+        result = await self.session.execute(
+            select(IndexJob)
+            .where(IndexJob.repository_id == repository_id)
+            .where(IndexJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]))
+        )
+        return result.scalar_one_or_none()
+    
+    async def transition_status(self, job_id: UUID, new_status: JobStatus) -> IndexJob:
+        job = await self.get_by_id_or_raise(job_id)
+        
+        # Define VALID_TRANSITIONS logic (assuming enums mapped correctly)
+        VALID_TRANSITIONS = {
+            JobStatus.PENDING: [JobStatus.RUNNING, JobStatus.CANCELLED, JobStatus.FAILED],
+            JobStatus.RUNNING: [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED],
+            JobStatus.COMPLETED: [],
+            JobStatus.FAILED: [],
+            JobStatus.CANCELLED: []
+        }
+        
+        if new_status not in VALID_TRANSITIONS[job.status]:
+            raise ConflictError(f"Cannot transition job from {job.status} to {new_status}")
+            
+        values_to_update = {"status": new_status}
+        if new_status == JobStatus.RUNNING:
+            values_to_update["started_at"] = datetime.now(timezone.utc)
+        elif new_status in [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED]:
+            values_to_update["completed_at"] = datetime.now(timezone.utc)
+            
+        await self.session.execute(
+            update(IndexJob)
+            .where(IndexJob.id == job_id)
+            .values(**values_to_update)
+        )
+        return await self.get_by_id_or_raise(job_id)
+    
+    async def update_progress(self, job_id: UUID, progress: int, current_stage: str, files_processed: int) -> None:
+        await self.session.execute(
+            update(IndexJob)
+            .where(IndexJob.id == job_id)
+            .values(
+                progress=progress,
+                current_stage=current_stage,
+                files_processed=files_processed,
+                updated_at=datetime.now(timezone.utc)
+            )
+        )
+    
+    async def complete_job(self, job_id: UUID, symbols_extracted: int, nodes_created: int, edges_created: int) -> None:
+        await self.session.execute(
+            update(IndexJob)
+            .where(IndexJob.id == job_id)
+            .values(
+                status=JobStatus.COMPLETED,
+                completed_at=datetime.now(timezone.utc),
+                symbols_extracted=symbols_extracted,
+                nodes_created=nodes_created,
+                edges_created=edges_created
+            )
+        )
+    
+    async def fail_job(self, job_id: UUID, error_code: str, error_message: str) -> None:
+        await self.session.execute(
+            update(IndexJob)
+            .where(IndexJob.id == job_id)
+            .values(
+                status=JobStatus.FAILED,
+                completed_at=datetime.now(timezone.utc),
+                error_code=error_code,
+                error_message=error_message
+            )
+        )
+    
+    async def get_jobs_by_repository(self, repository_id: UUID, limit: int, cursor: UUID | None) -> list[IndexJob]:
+        query = select(IndexJob).where(IndexJob.repository_id == repository_id).order_by(IndexJob.created_at.desc())
+        
+        if cursor:
+            # Requires cursor to fetch a timestamp, simplified here for UUID
+            query = query.where(IndexJob.id < cursor)
+            
+        query = query.limit(limit)
+        result = await self.session.execute(query)
+        return list(result.scalars().all())
