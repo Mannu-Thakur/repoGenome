@@ -12,6 +12,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const isMobileSidebarOpen = useAppStore((state) => state.isMobileSidebarOpen);
   const setIsMobileSidebarOpen = useAppStore((state) => state.setIsMobileSidebarOpen);
   const activeRepository = useAppStore((state) => state.activeRepository);
+  const token = useAppStore((state) => state.token);
   const activeTab = useAppStore((state) => state.activeTab);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -20,7 +21,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   useEffect(() => {
     const cleanup = connectJobWebSocket(activeRepository?.id);
     return () => cleanup();
-  }, [activeRepository?.id]);
+  }, [activeRepository?.id, token]);
 
   useEffect(() => {
     if (mainRef.current) {

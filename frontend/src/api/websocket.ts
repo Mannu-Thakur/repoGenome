@@ -1,23 +1,34 @@
 import useAppStore from '../store/useAppStore';
 
+const safeGetToken = (): string | null => {
+  try {
+    return localStorage.getItem('token') || useAppStore.getState().token;
+  } catch {
+    return useAppStore.getState().token;
+  }
+};
+
 export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: any) => void): () => void {
   let ws: WebSocket | null = null;
   let isClosed = false;
-  let reconnectTimer: any = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   const connect = () => {
     if (isClosed) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const envWsUrl = (import.meta as any).env?.VITE_WS_URL;
+    const envWsUrl = (import.meta as any).env?.VITE_WS_URL?.replace(/\/+$/, '');
+    const token = safeGetToken();
+    const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+    const path = repoId
+      ? `/api/v1/ws/repositories/${encodeURIComponent(repoId)}`
+      : '/api/v1/ws/live';
     let wsUrl = '';
     if (envWsUrl) {
-      wsUrl = repoId ? `${envWsUrl}/api/v1/ws/repositories/${repoId}` : `${envWsUrl}/api/v1/ws/live`;
+      wsUrl = `${envWsUrl}${path}${tokenParam}`;
     } else {
       const isDevPort = ['5173', '5174', '3000', '4173'].includes(window.location.port);
       const host = isDevPort ? `${window.location.hostname}:8000` : window.location.host;
-      wsUrl = repoId 
-        ? `${protocol}//${host}/api/v1/ws/repositories/${repoId}`
-        : `${protocol}//${host}/api/v1/ws/live`;
+      wsUrl = `${protocol}//${host}${path}${tokenParam}`;
     }
     
     try {
@@ -51,9 +62,10 @@ export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: an
         useAppStore.getState().setWsConnected(false);
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         useAppStore.getState().setWsConnected(false);
-        if (!isClosed) {
+        // Do not endlessly retry when the server explicitly rejects authentication
+        if (!isClosed && event.code !== 4001) {
           if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(connect, 3000);
         }
@@ -81,6 +93,7 @@ export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: an
       ws.close();
       ws = null;
     }
+    useAppStore.getState().setWsConnected(false);
   };
 }
 
