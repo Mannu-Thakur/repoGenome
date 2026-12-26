@@ -6,6 +6,7 @@ import PathFinder from '../components/graph/PathFinder';
 import useAppStore from '../store/useAppStore';
 import useGraphStore from '../store/useGraphStore';
 import { getGraphNodes } from '../api/graph';
+import { getArchitectureMetrics, getArchitectureSmells, ArchitectureMetrics, ArchitectureSmell } from '../api/architecture';
 import { listRepositories } from '../api/repos';
 
 const GraphExplorerView: React.FC = () => {
@@ -107,6 +108,26 @@ const GraphExplorerView: React.FC = () => {
   const [isPathFinderOpen, setIsPathFinderOpen] = useState<boolean>(true);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
   const [selectedFilterType, setSelectedFilterType] = useState<string>('ALL');
+  const [isArchPanelOpen, setIsArchPanelOpen] = useState<boolean>(false);
+  const [archMetrics, setArchMetrics] = useState<ArchitectureMetrics | null>(null);
+  const [archSmells, setArchSmells] = useState<ArchitectureSmell[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    const currentRepoId = activeRepository?.id;
+    if (!currentRepoId || !isArchPanelOpen) return;
+
+    Promise.all([
+      getArchitectureMetrics(currentRepoId, 5).catch(() => null),
+      getArchitectureSmells(currentRepoId).catch(() => null),
+    ]).then(([metricsRes, smellsRes]) => {
+      if (!isMounted || activeRepository?.id !== currentRepoId) return;
+      setArchMetrics(metricsRes);
+      setArchSmells(smellsRes?.smells || []);
+    });
+
+    return () => { isMounted = false; };
+  }, [activeRepository?.id, isArchPanelOpen]);
 
   const handleFilterTypeChange = (type: string) => {
     setSelectedFilterType(type);
@@ -195,6 +216,13 @@ const GraphExplorerView: React.FC = () => {
 
         {/* Fully Interactive Graph Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            onClick={() => setIsArchPanelOpen(!isArchPanelOpen)}
+            className="btn-ghost"
+            style={{ fontSize: 12, padding: '5px 10px' }}
+          >
+            {isArchPanelOpen ? 'Hide Health' : 'Arch Health'}
+          </button>
           <button
             onClick={() => setIsPathFinderOpen(!isPathFinderOpen)}
             className="btn-ghost"
@@ -293,6 +321,67 @@ const GraphExplorerView: React.FC = () => {
                 {pathMessage}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Architecture Health Insights Drawer */}
+        {isArchPanelOpen && (
+          <div style={{
+            position: 'absolute',
+            bottom: 16,
+            left: 16,
+            zIndex: 12,
+            width: 'calc(100% - 32px)',
+            maxWidth: 340,
+            maxHeight: '48%',
+            overflowY: 'auto',
+            background: 'var(--bg-surface)',
+            backdropFilter: 'blur(24px)',
+            border: '1px solid var(--glass-border-hover)',
+            borderRadius: 'var(--radius-lg)',
+            padding: 14,
+            boxShadow: 'var(--glass-shadow-lg)',
+            fontSize: 12,
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <strong style={{ color: 'var(--text-primary)' }}>Architecture Health</strong>
+              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                {archMetrics ? `${archMetrics.communities.length} communities · ${archMetrics.cycle_groups.length} SCCs` : 'Loading...'}
+              </span>
+            </div>
+            {archMetrics && archMetrics.top_central.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 4 }}>Top Central Symbols</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {archMetrics.top_central.map((node) => (
+                    <div key={node.id} style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                      <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }}>{node.name}</span>
+                      <span style={{ fontSize: 11, color: 'var(--accent-hover)' }}>{node.value.toFixed(2)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div>
+              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 4 }}>
+                Detected Smells ({archSmells.length})
+              </div>
+              {archSmells.length === 0 ? (
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>No architecture smells detected.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {archSmells.slice(0, 6).map((smell, i) => (
+                    <div key={`${smell.node_id}-${i}`} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--glass-border)', background: 'rgba(15, 23, 42, 0.4)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                        <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 11 }}>{smell.smell_type}</span>
+                        <span style={{ fontSize: 10, color: smell.severity === 'HIGH' ? '#fca5a5' : '#fde68a' }}>{smell.severity}</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{smell.name}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

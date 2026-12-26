@@ -1,22 +1,38 @@
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
 import uuid
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.application.services.ai_service import AIService, FinalResponse, get_ai_service
+from app.core.dependencies import User, require_auth_in_production
+from app.infrastructure.postgres.session import get_db
 
 router = APIRouter(prefix="/repositories/{repository_id}/query", tags=["queries"])
+
 
 class QueryRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
     query: str
 
+
 @router.post("", response_model=FinalResponse)
 async def execute_query(
     repository_id: uuid.UUID,
     request: QueryRequest,
-    ai_service: AIService = Depends(get_ai_service)
+    ai_service: AIService = Depends(get_ai_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ) -> FinalResponse:
     try:
-        response = await ai_service.process_query(request.query, repository_id)
+        response = await ai_service.process_query(
+            request.query,
+            repository_id,
+            user_id=current_user.id if current_user is not None else None,
+        )
+        if current_user is not None:
+            await db.commit()
         return response
     except Exception as e:
+        await db.rollback()
         raise HTTPException(status_code=500, detail=str(e))

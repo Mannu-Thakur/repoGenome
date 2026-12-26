@@ -70,7 +70,7 @@ async def list_api_keys(
         {
             "id": str(k.id),
             "name": k.name,
-            "created_at": k.created_at.isoformat() if hasattr(k, 'created_at') and k.created_at else "2026-08-13T00:00:00Z"
+            "created_at": k.created_at.isoformat() if getattr(k, 'created_at', None) else None,
         }
         for k in keys
     ]
@@ -83,9 +83,13 @@ async def revoke_api_key(
 ):
     try:
         k_uuid = uuid.UUID(key_id)
-        stmt = delete(ApiKey).where(ApiKey.id == k_uuid, ApiKey.user_id == current_user.id)
-        await db.execute(stmt)
-        await db.commit()
     except ValueError:
-        pass
+        raise HTTPException(status_code=422, detail="Invalid API key ID")
+
+    stmt = delete(ApiKey).where(ApiKey.id == k_uuid, ApiKey.user_id == current_user.id)
+    result = await db.execute(stmt)
+    if (result.rowcount or 0) == 0:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="API key not found")
+    await db.commit()
     return {"message": "API key revoked"}

@@ -152,4 +152,24 @@ class Settings(BaseSettings):
                     values['redis'] = redis_settings
         return values
 
+    def validate_production_secrets(self) -> None:
+        """Raise ConfigurationError if insecure default secrets are active in production."""
+        if self.app_env != "production":
+            return
+        from app.core.exceptions import ConfigurationError
+
+        insecure_defaults = {
+            "secret_key": "super-secret-key-change-me",
+            "jwt_secret_key": "jwt-secret-key-change-me",
+        }
+        weak = [
+            field
+            for field, default_val in insecure_defaults.items()
+            if getattr(self.security, field, "") in ("", default_val)
+        ]
+        if weak:
+            raise ConfigurationError(
+                f"Insecure default security settings in production: {', '.join(weak)}"
+            )
+
 settings = Settings()

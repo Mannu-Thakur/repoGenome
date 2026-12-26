@@ -35,9 +35,9 @@ const ApiMatrixView: React.FC = () => {
       .then((data: any) => {
         if (isMounted && Array.isArray(data)) {
           const mapped = data.map((d: any) => ({
-            method: d.method || 'GET',
-            path: d.path || d.target || '/api/v1/resource',
-            handler: d.handler || d.symbol || 'Handler.process',
+            method: d.method || 'UNKNOWN',
+            path: d.path || d.target || '',
+            handler: d.handler || d.symbol || '',
             services: Array.isArray(d.services) ? d.services : [],
             tables: Array.isArray(d.tables) ? d.tables : [],
             events: Array.isArray(d.events) ? d.events : []

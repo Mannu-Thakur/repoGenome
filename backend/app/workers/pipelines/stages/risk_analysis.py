@@ -42,19 +42,28 @@ class RiskAnalysisStage(BasePipelineStage):
         fan_in = algos.compute_fan_in() if graph.number_of_nodes() > 0 else {}
         fan_out = algos.compute_fan_out() if graph.number_of_nodes() > 0 else {}
 
+        sym_by_id = {str(s["id"]): s for s in symbols}
+        all_files = [str(p).lower() for p in (context.data.get("files") or [])]
+        test_files = [p for p in all_files if "test" in p or "spec" in p]
+
         findings: list[dict] = []
         for smell in smells:
+            node_key = str(smell.node)
+            sym_info = sym_by_id.get(node_key)
+            target_name = sym_info["name"] if sym_info else node_key
+            target_id = sym_info["file_path"] if sym_info else node_key
+            description = smell.description.replace(node_key, target_name) if sym_info else smell.description
             findings.append(
                 {
                     "finding_type": _map_finding_type(smell.smell_type),
                     "severity": _map_risk_level(smell.severity),
                     "score": 75.0 if smell.severity.lower() == "high" else (45.0 if smell.severity.lower() == "medium" else 20.0),
                     "target_type": "SYMBOL",
-                    "target_id": str(smell.node),
-                    "target_name": str(smell.node),
-                    "description": smell.description,
-                    "explanation": smell.description,
-                    "evidence": {"smell_type": smell.smell_type},
+                    "target_id": target_id,
+                    "target_name": target_name,
+                    "description": description,
+                    "explanation": description,
+                    "evidence": {"smell_type": smell.smell_type, "symbol_id": node_key},
                     "recommendations": [f"Refactor {smell.smell_type.lower()} to reduce coupling."],
                 }
             )
@@ -63,6 +72,13 @@ class RiskAnalysisStage(BasePipelineStage):
             sid = str(sym["id"])
             churn_obj = git_churn.get(sym["file_path"])
             churn_score = float(getattr(churn_obj, "commit_count", 0)) if churn_obj else 0.0
+            sym_name_low = sym["name"].lower()
+            file_stem = sym["file_path"].rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+            has_matching_test = any(
+                (sym_name_low and sym_name_low in tf) or (file_stem and file_stem in tf)
+                for tf in test_files
+            )
+            test_coverage_est = 0.8 if has_matching_test else 0.2
             summary = calculator.calculate_risk(
                 target_id=sym["file_path"],
                 target_type="SYMBOL",
@@ -71,7 +87,7 @@ class RiskAnalysisStage(BasePipelineStage):
                     "churn": churn_score,
                     "fan_in": float(fan_in.get(sid, 0)),
                     "fan_out": float(fan_out.get(sid, 0)),
-                    "test_coverage": 0.8,
+                    "test_coverage": test_coverage_est,
                 },
             )
             if summary.findings:

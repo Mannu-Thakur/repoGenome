@@ -162,7 +162,7 @@ class ImpactService:
                         "type": st_type,
                         "confidence": confidence,
                         "depth": hop,
-                        "filePath": real_path or f"src/{st_type}s/{sym.name.lower()}.py",
+                        "filePath": real_path,
                     }
                 )
 

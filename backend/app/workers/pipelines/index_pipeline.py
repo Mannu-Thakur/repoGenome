@@ -55,7 +55,12 @@ class IndexPipeline:
     ) -> PipelineContext:
         logger.bind(job_id=job_id).info("Starting IndexPipeline")
         await self.state_machine.transition(
-            job_id, "IN_PROGRESS", progress=0, message="Pipeline started", db_session=db_session
+            job_id,
+            "IN_PROGRESS",
+            progress=0,
+            message="Pipeline started",
+            db_session=db_session,
+            repository_id=repository_id,
         )
 
         initial_data = {}
@@ -82,6 +87,7 @@ class IndexPipeline:
                 progress=progress,
                 message=f"Executing {stage.name}",
                 db_session=db_session,
+                repository_id=repository_id,
             )
 
             result = await stage.execute(context)
@@ -96,6 +102,7 @@ class IndexPipeline:
                     progress=progress,
                     message=f"Stage {stage.name} failed: {result.message}",
                     db_session=db_session,
+                    repository_id=repository_id,
                 )
                 return context
 

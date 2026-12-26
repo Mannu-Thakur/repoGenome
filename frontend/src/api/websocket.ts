@@ -47,10 +47,10 @@ export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: an
           if (data.type === 'job_progress' && typeof data.progress === 'number') {
             useAppStore.getState().setActiveJob({
               id: data.job_id || 'active',
-              repo_id: repoId || 'global',
+              repo_id: data.repository_id || repoId || 'global',
               status: data.status || 'INDEXING',
               progress: data.progress,
-              current_step: data.step || 'Processing AST'
+              current_step: data.step || data.message || 'Processing AST'
             });
           }
         } catch (e) {

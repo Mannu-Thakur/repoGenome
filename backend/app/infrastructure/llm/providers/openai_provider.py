@@ -41,11 +41,11 @@ class OpenAIProvider(LLMProvider):
                 finish_reason=response.choices[0].finish_reason or 'unknown',
             )
         except RateLimitError as e:
-            raise LLMProviderError(f'OpenAI rate limit exceeded', provider='openai') from e
+            raise LLMProviderError(provider='openai', detail='OpenAI rate limit exceeded') from e
         except APIConnectionError as e:
-            raise LLMProviderError(f'OpenAI connection error', provider='openai') from e
+            raise LLMProviderError(provider='openai', detail='OpenAI connection error') from e
         except APIStatusError as e:
-            raise LLMProviderError(f'OpenAI API error {e.status_code}', provider='openai') from e
+            raise LLMProviderError(provider='openai', detail=f'OpenAI API error {e.status_code}') from e
     
     async def structured_generate(self, messages: list[Message], schema: type, *, max_tokens: int = 4096):
         try:
@@ -57,8 +57,8 @@ class OpenAIProvider(LLMProvider):
             )
             return response.choices[0].message.parsed
         except RateLimitError as e:
-            raise LLMProviderError(f'OpenAI rate limit exceeded', provider='openai') from e
+            raise LLMProviderError(provider='openai', detail='OpenAI rate limit exceeded') from e
         except APIConnectionError as e:
-            raise LLMProviderError(f'OpenAI connection error', provider='openai') from e
+            raise LLMProviderError(provider='openai', detail='OpenAI connection error') from e
         except APIStatusError as e:
-            raise LLMProviderError(f'OpenAI API error {e.status_code}', provider='openai') from e
+            raise LLMProviderError(provider='openai', detail=f'OpenAI API error {e.status_code}') from e

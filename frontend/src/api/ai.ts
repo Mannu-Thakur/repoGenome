@@ -1,10 +1,23 @@
 import { apiFetch } from './client';
 import { QueryRequest, QueryResponse, ChatSession } from '../types';
 
+export interface ChatHistoryMessage {
+  id: string;
+  role: 'user' | 'assistant' | string;
+  content: string;
+  created_at?: string | null;
+}
+
 export const createChatSession = (repoId: string) => 
   apiFetch<ChatSession>(`/repositories/${repoId}/chat/sessions`, {
     method: 'POST'
   });
+
+export const listChatSessions = (repoId: string, limit = 20) =>
+  apiFetch<ChatSession[]>(`/repositories/${repoId}/chat/sessions?limit=${limit}`);
+
+export const getChatMessages = (sessionId: string, limit = 100) =>
+  apiFetch<ChatHistoryMessage[]>(`/chat/sessions/${sessionId}/messages?limit=${limit}`);
 
 export const sendMessage = (sessionId: string, message: string, repoId?: string) => 
   apiFetch<any>(`/chat/sessions/${sessionId}/messages`, {

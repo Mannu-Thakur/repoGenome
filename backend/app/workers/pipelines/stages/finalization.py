@@ -34,6 +34,7 @@ class FinalizationStage(BasePipelineStage):
             nodes_created=nodes_count,
             edges_created=edges_count,
             db_session=session,
+            repository_id=str(context.data["repository_id"]) if context.data.get("repository_id") else None,
         )
         return StageResult(
             success=True,

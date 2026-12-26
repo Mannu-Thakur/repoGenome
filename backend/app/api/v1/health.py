@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 from app.core.config import settings
 import os
 import asyncio
@@ -39,7 +40,8 @@ async def _get_live_dependencies():
 @router.get("/ready")
 async def readiness():
     status, deps = await _get_live_dependencies()
-    return {"status": status, "dependencies": deps}
+    code = 200 if status == "ok" else 503
+    return JSONResponse(status_code=code, content={"status": status, "dependencies": deps})
 
 @router.get("/version")
 async def version():

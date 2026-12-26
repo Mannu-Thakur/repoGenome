@@ -13,13 +13,20 @@ class RiskRepository(BaseRepository[RiskFinding]):
     async def bulk_upsert(self, findings: list[dict]) -> int:
         if not findings:
             return 0
-            
-        stmt = insert(RiskFinding).values(findings)
-        # Assumes unique constraint on (repository_version_id, finding_type, target_id/path) 
-        # For simplicity in this mock, we just do_nothing, real implementation needs the exact conflict target
-        stmt = stmt.on_conflict_do_nothing()
-        result = await self.session.execute(stmt)
-        return result.rowcount
+
+        bind = self.session.get_bind()
+        dialect_name = bind.dialect.name if bind is not None else ""
+        if dialect_name == "postgresql":
+            stmt = insert(RiskFinding).values(findings).on_conflict_do_nothing()
+            result = await self.session.execute(stmt)
+            return result.rowcount or 0
+
+        inserted = 0
+        for payload in findings:
+            self.session.add(RiskFinding(**payload))
+            inserted += 1
+        await self.session.flush()
+        return inserted
     
     async def list_by_repository(
         self,

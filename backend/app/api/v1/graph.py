@@ -98,7 +98,7 @@ async def get_graph_nodes(repository_id: uuid.UUID, db: AsyncSession = Depends(g
             "label": s.name,
             "name": s.name,
             "type": (s.symbol_type.value if hasattr(s.symbol_type, 'value') else str(s.symbol_type)).capitalize(),
-            "filePath": file_path or f"src/{s.name.lower()}.py",
+            "filePath": file_path,
             "lineNumbers": f"{s.start_line}-{s.end_line}",
             "incoming": incoming_map.get(sid, []),
             "outgoing": outgoing_map.get(sid, [])

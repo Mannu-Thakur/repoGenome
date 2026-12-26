@@ -9,11 +9,12 @@ if sys.platform == "win32":
         pass
 
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.core.exceptions import RepoGenomeError
+from app.core.telemetry import CONTENT_TYPE_LATEST, generate_latest, setup_telemetry
 from app.infrastructure.postgres.session import init_db
 from app.middleware.security_headers_middleware import SecurityHeadersMiddleware
 from app.middleware.request_size_middleware import RequestSizeMiddleware
@@ -23,12 +24,15 @@ from app.middleware.request_id import RequestIdMiddleware
 from app.api.v1 import (
     auth, users, repositories, indexes, jobs, graph,
     symbols, dependencies, impact, risks, git, webhooks, ws, chat, health,
-    organizations, queries, audit
+    organizations, queries, audit, architecture
 )
 from app.core.dependencies import require_auth_in_production
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.validate_production_secrets()
+    if settings.otel.enabled:
+        setup_telemetry(settings.otel.endpoint, settings.otel.service_name, enabled=True)
     await init_db()
     yield
 
@@ -64,6 +68,7 @@ app.include_router(repositories.router, prefix="/api/v1", dependencies=_prod_aut
 app.include_router(indexes.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(jobs.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(graph.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(architecture.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(symbols.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(dependencies.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(impact.router, prefix="/api/v1", dependencies=_prod_auth)
@@ -75,6 +80,10 @@ app.include_router(chat.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(queries.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(audit.router, prefix="/api/v1")
 app.include_router(health.router, prefix="/api/v1/health", tags=["Health"])
+
+@app.get("/metrics")
+async def prometheus_metrics():
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 @app.get("/health")
 async def health_check():

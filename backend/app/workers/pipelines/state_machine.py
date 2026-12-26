@@ -50,6 +50,7 @@ class JobStateMachine:
         nodes_created: int = 0,
         edges_created: int = 0,
         db_session: Optional[Any] = None,
+        repository_id: Optional[str] = None,
     ) -> None:
         logger.bind(job_id=job_id).info(
             "Transitioning job state",
@@ -58,6 +59,8 @@ class JobStateMachine:
             detail=message,
         )
 
+        resolved_repo_id = repository_id
+
         # Persist state update to PostgreSQL / SQLite when job_id is a valid UUID
         try:
             job_uuid = uuid.UUID(str(job_id))
@@ -65,12 +68,15 @@ class JobStateMachine:
             job_uuid = None
 
         async def _apply_update(session: Any) -> None:
+            nonlocal resolved_repo_id
             from app.infrastructure.postgres.repositories.index_job_repository import IndexJobRepository
 
             mapped_status = _STATUS_MAP.get(str(new_status).upper(), JobStatus.PARSING)
             job_repo = IndexJobRepository(session)
             job = await job_repo.get_by_id(job_uuid)
             if job is not None:
+                if not resolved_repo_id and getattr(job, "repository_id", None):
+                    resolved_repo_id = str(job.repository_id)
                 if mapped_status == JobStatus.COMPLETED:
                     await job_repo.complete_job(
                         job_id=job_uuid,
@@ -107,20 +113,50 @@ class JobStateMachine:
             except Exception as err:
                 logger.warning("Failed persisting job state transition to DB", job_id=job_id, error=str(err))
 
-        # Publish real-time progress to Redis pub/sub when available
+        event_payload = {
+            "type": "job_progress",
+            "job_id": str(job_id),
+            "repository_id": resolved_repo_id,
+            "status": new_status,
+            "progress": max(0, min(100, int(progress))),
+            "step": message,
+            "message": message,
+            "files_processed": files_processed,
+            "symbols_extracted": symbols_extracted,
+            "nodes_created": nodes_created,
+            "edges_created": edges_created,
+        }
+
+        # Fan-out to in-process WebSocket connections immediately (works without Redis)
+        try:
+            from app.api.v1.ws import ws_manager
+
+            if resolved_repo_id:
+                await ws_manager.broadcast_repo(resolved_repo_id, event_payload)
+            else:
+                await ws_manager.broadcast_live(event_payload)
+        except Exception as err:
+            logger.debug("In-process WebSocket broadcast skipped", error=str(err))
+
+        # Publish real-time progress to Redis pub/sub channels when available
         try:
             client = get_redis_client()
             if client:
-                await client.publish(
-                    f"job_updates:{job_id}",
-                    json.dumps(
-                        {
-                            "job_id": str(job_id),
-                            "status": new_status,
-                            "progress": progress,
-                            "message": message,
-                        }
-                    ),
+                await client.publish(f"job_updates:{job_id}", json.dumps(event_payload))
+                await client.publish("repo:live", json.dumps(event_payload))
+            if resolved_repo_id:
+                from app.infrastructure.redis.pubsub import publisher
+
+                await publisher.publish_progress(
+                    repository_id=resolved_repo_id,
+                    job_id=str(job_id),
+                    event_type="job_progress",
+                    data={
+                        "status": new_status,
+                        "progress": event_payload["progress"],
+                        "step": message,
+                        "message": message,
+                    },
                 )
         except Exception as err:
             logger.warning("Failed to publish job state transition to Redis", error=str(err))
