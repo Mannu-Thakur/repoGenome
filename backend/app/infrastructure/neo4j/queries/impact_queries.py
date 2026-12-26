@@ -1,3 +1,6 @@
+from app.infrastructure.neo4j.queries.dependency_queries import _clamp_depth, _sanitize_rel_pattern
+
+
 class ImpactQueries:
     def __init__(self, driver):
         self.driver = driver
@@ -8,17 +11,18 @@ class ImpactQueries:
         max_depth: int,
         rel_types: list[str],
     ) -> list[dict]:
-        rel_pattern = '|'.join(rel_types) if rel_types else 'CALLS'
+        rel_pattern = _sanitize_rel_pattern(rel_types, default="CALLS")
+        safe_depth = _clamp_depth(max_depth, 1, 10)
         async with self.driver.session() as session:
             result = await session.run(f"""
-                MATCH path = (root {{id: $root_id}})<-[:{rel_pattern}*1..$max_depth]-(affected)
+                MATCH path = (root {{id: $root_id}})<-[:{rel_pattern}*1..{safe_depth}]-(affected)
                 RETURN DISTINCT affected,
                        length(path) AS depth,
                        labels(affected) AS node_labels,
                        [r IN relationships(path) | type(r)] AS rel_path
                 ORDER BY depth
                 LIMIT 500
-            """, {"root_id": root_id, "max_depth": max_depth})
+            """, {"root_id": root_id})
             return [{
                 "id": r["affected"]["id"],
                 "name": r["affected"].get("name", ""),

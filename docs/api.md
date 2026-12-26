@@ -1,16 +1,53 @@
 # API Documentation
 
-## `POST /repositories/{id}/query`
-Executes an AI query on a specific repository.
-**Body:**
-```json
-{
-  "query": "What is the impact of changing OrderService?"
-}
-```
+All API routes are mounted under `/api/v1` unless noted otherwise.
 
-## `POST /repositories/{id}/chat/sessions`
-Creates a chat session for continuous interaction.
+## Health & Telemetry
+- `GET /health` — Basic process health check.
+- `GET /metrics` — Prometheus exposition metrics (`http_requests_total`, latency histograms, pipeline/AI counters).
+- `GET /api/v1/health/live` — Liveness probe.
+- `GET /api/v1/health/ready` — Readiness probe returning HTTP `200` when PostgreSQL is healthy and `503` when degraded.
+- `GET /api/v1/health/dependencies` — Live status and latency for PostgreSQL, Neo4j, and Redis.
+- `GET /api/v1/health/version` — API version and environment metadata.
 
-## `POST /chat/sessions/{id}/messages`
-Sends a message within an existing chat session.
+## Auth, Users & Organizations
+- `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`
+- `GET /api/v1/users/me`, `PATCH /api/v1/users/me`
+- `GET /api/v1/users/me/api-keys`, `POST /api/v1/users/me/api-keys`, `DELETE /api/v1/users/me/api-keys/{key_id}`
+- `GET /api/v1/organizations`, `POST /api/v1/organizations` (and membership RBAC routes)
+- `GET /api/v1/audit` — Paginated audit event log filtered by organization or user.
+
+## Repositories, Indexes & Jobs
+- `GET /api/v1/repositories`, `POST /api/v1/repositories`, `POST /api/v1/repositories/upload`
+- `GET /api/v1/repositories/{id}`, `DELETE /api/v1/repositories/{id}`, `GET /api/v1/repositories/{id}/metrics`
+- `POST /api/v1/repositories/{repository_id}/indexes`, `GET /api/v1/repositories/{repository_id}/indexes`
+- `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel`
+
+## Graph, Code Intelligence & Architecture Analytics
+- `GET /api/v1/repositories/{repository_id}/graph/summary`
+- `GET /api/v1/repositories/{repository_id}/graph/nodes`
+- `GET /api/v1/repositories/{repository_id}/architecture/metrics` — Degree/betweenness centrality, fan-in/fan-out hotspots, modularity communities, and SCC cycle groups.
+- `GET /api/v1/repositories/{repository_id}/architecture/smells` — God classes, high fan-in/fan-out, circular dependencies, dead modules, and unstable modules.
+- `POST /api/v1/repositories/{repository_id}/architecture/layer-check` — Validate dependencies against caller-supplied or default Clean Architecture layer rules.
+- `GET /api/v1/repositories/{repository_id}/symbols`, `GET /api/v1/repositories/{repository_id}/symbols/{symbol_id}`
+- `GET /api/v1/repositories/{repository_id}/dependencies`, `GET /api/v1/repositories/{repository_id}/cycles`
+- `POST /api/v1/repositories/{repository_id}/impact-analysis`
+- `GET /api/v1/repositories/{repository_id}/risks`, `GET /api/v1/repositories/{repository_id}/risks/summary`
+- `GET /api/v1/repositories/{repository_id}/git/commits`, `GET /api/v1/repositories/{repository_id}/git/hotspots`
+
+## AI Query & Chat
+- `POST /api/v1/repositories/{repository_id}/query`
+  ```json
+  {
+    "query": "What is the impact of changing OrderService?"
+  }
+  ```
+- `POST /api/v1/repositories/{repository_id}/chat/sessions` — Creates a chat session (persisted for authenticated users).
+- `GET /api/v1/repositories/{repository_id}/chat/sessions` — Lists persisted chat sessions for the repository.
+- `POST /api/v1/chat/sessions/{session_id}/messages` — Sends a message and returns answer, confidence, citations, and metadata.
+- `GET /api/v1/chat/sessions/{session_id}/messages` — Retrieves persisted message history for a session.
+
+## Webhooks & Real-Time WebSockets
+- `POST /api/v1/webhooks/github` — HMAC-verified GitHub webhook handler.
+- `WS /api/v1/ws/live` — Global live event stream (JWT required in production).
+- `WS /api/v1/ws/repositories/{repository_id}` — Repository-scoped live `job_progress` stream backed by in-process fan-out and Redis Pub/Sub.

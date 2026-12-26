@@ -6,7 +6,14 @@ import PathFinder from '../components/graph/PathFinder';
 import useAppStore from '../store/useAppStore';
 import useGraphStore from '../store/useGraphStore';
 import { getGraphNodes } from '../api/graph';
-import { getArchitectureMetrics, getArchitectureSmells, ArchitectureMetrics, ArchitectureSmell } from '../api/architecture';
+import {
+  getArchitectureMetrics,
+  getArchitectureSmells,
+  checkArchitectureLayers,
+  ArchitectureMetrics,
+  ArchitectureSmell,
+  LayerCheckResponse,
+} from '../api/architecture';
 import { listRepositories } from '../api/repos';
 
 const GraphExplorerView: React.FC = () => {
@@ -111,6 +118,26 @@ const GraphExplorerView: React.FC = () => {
   const [isArchPanelOpen, setIsArchPanelOpen] = useState<boolean>(false);
   const [archMetrics, setArchMetrics] = useState<ArchitectureMetrics | null>(null);
   const [archSmells, setArchSmells] = useState<ArchitectureSmell[]>([]);
+  const [layerResult, setLayerResult] = useState<LayerCheckResponse | null>(null);
+  const [checkingLayers, setCheckingLayers] = useState<boolean>(false);
+
+  const handleRunLayerCheck = async () => {
+    const currentRepoId = activeRepository?.id;
+    if (!currentRepoId) return;
+    setCheckingLayers(true);
+    try {
+      const res = await checkArchitectureLayers(currentRepoId);
+      setLayerResult(res);
+    } catch {
+      setLayerResult(null);
+    } finally {
+      setCheckingLayers(false);
+    }
+  };
+
+  useEffect(() => {
+    setLayerResult(null);
+  }, [activeRepository?.id]);
 
   useEffect(() => {
     let isMounted = true;
@@ -380,6 +407,35 @@ const GraphExplorerView: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              )}
+            </div>
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--glass-border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Layer Boundary Check</span>
+                <button
+                  onClick={handleRunLayerCheck}
+                  disabled={checkingLayers || !activeRepository?.id}
+                  className="btn-ghost"
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                >
+                  {checkingLayers ? 'Checking...' : 'Run Check'}
+                </button>
+              </div>
+              {layerResult && (
+                layerResult.total_violations === 0 ? (
+                  <div style={{ fontSize: 11, color: '#34d399' }}>No layer violations detected.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ fontSize: 11, color: '#fca5a5', fontWeight: 600 }}>
+                      {layerResult.total_violations} violation(s) found
+                    </div>
+                    {layerResult.violations.slice(0, 4).map((v, idx) => (
+                      <div key={idx} style={{ fontSize: 10, color: 'var(--text-secondary)', padding: '4px 6px', borderRadius: 6, background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)' }}>
+                        <strong>{v.source_layer} → {v.target_layer}</strong>: {v.source_node}
+                      </div>
+                    ))}
+                  </div>
+                )
               )}
             </div>
           </div>

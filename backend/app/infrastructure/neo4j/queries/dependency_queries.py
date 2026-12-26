@@ -1,42 +1,76 @@
+ALLOWED_REL_TYPES = frozenset(
+    {
+        "CALLS",
+        "IMPORTS",
+        "INHERITS",
+        "IMPLEMENTS",
+        "DEPENDS_ON",
+        "USES",
+        "CREATES",
+        "CONTAINS",
+        "RETURNS",
+        "REFERENCES",
+    }
+)
+
+
+def _sanitize_rel_pattern(rel_types: list[str] | None, default: str = "CALLS|IMPORTS|USES|DEPENDS_ON") -> str:
+    if not rel_types:
+        return default
+    safe = [rt.upper() for rt in rel_types if isinstance(rt, str) and rt.upper() in ALLOWED_REL_TYPES]
+    return "|".join(safe) if safe else default
+
+
+def _clamp_depth(depth: int, minimum: int = 1, maximum: int = 10) -> int:
+    return max(minimum, min(int(depth), maximum))
+
+
 class DependencyQueries:
     def __init__(self, driver):
         self.driver = driver
     
     async def find_callers(self, symbol_id: str, depth: int = 5) -> list[dict]:
         """Find all symbols that call this symbol, up to depth."""
+        safe_depth = _clamp_depth(depth, 1, 10)
         async with self.driver.session() as session:
-            result = await session.run("""
-                MATCH path = (caller:Symbol)-[:CALLS*1..$depth]->(target:Symbol {id: $symbol_id})
+            result = await session.run(f"""
+                MATCH path = (caller:Symbol)-[:CALLS*1..{safe_depth}]->(target:Symbol {{id: $symbol_id}})
                 RETURN caller, length(path) AS depth, [n in nodes(path) | n.id] AS path_ids
                 ORDER BY depth
                 LIMIT $limit
-            """, {"symbol_id": symbol_id, "depth": depth, "limit": 100})
+            """, {"symbol_id": symbol_id, "limit": 100})
             return [dict(r) async for r in result]
 
     async def find_dependencies(self, node_id: str, rel_types: list[str], depth: int = 3) -> list[dict]:
-        rel_pattern = '|'.join(rel_types) if rel_types else 'CALLS|IMPORTS|USES|DEPENDS_ON'
+        rel_pattern = _sanitize_rel_pattern(rel_types)
+        safe_depth = _clamp_depth(depth, 1, 10)
         async with self.driver.session() as session:
             result = await session.run(f"""
-                MATCH path = (source {{id: $node_id}})-[:{rel_pattern}*1..$depth]->(target)
+                MATCH path = (source {{id: $node_id}})-[:{rel_pattern}*1..{safe_depth}]->(target)
                 RETURN target, length(path) AS depth, type(last(relationships(path))) AS rel_type
                 ORDER BY depth
                 LIMIT 200
-            """, {"node_id": node_id, "depth": depth})
+            """, {"node_id": node_id})
             return [dict(r) async for r in result]
 
-    async def find_cycles(self, repository_version_id: str) -> list[list[str]]:
-        """Find circular dependencies via SCC — returns list of cycles (each cycle is list of node ids)"""
+    async def find_cycles(self, repository_version_id: str, max_length: int = 6) -> list[list[str]]:
+        """Find circular dependencies using native Cypher without APOC plugins."""
+        safe_max = _clamp_depth(max_length, 2, 8)
         async with self.driver.session() as session:
-            result = await session.run("""
-                MATCH (s:Symbol {repository_version_id: $version_id})
-                WHERE (s)-[:CALLS|IMPORTS]->()
-                WITH collect(s) AS nodes
-                CALL apoc.algo.scc(nodes, 'CALLS|IMPORTS')
-                YIELD value
-                WHERE size(value) > 1
-                RETURN [n IN value | n.id] AS cycle
+            result = await session.run(f"""
+                MATCH path = (s:Symbol {{repository_version_id: $version_id}})-[:CALLS|IMPORTS*2..{safe_max}]->(s)
+                RETURN [n IN nodes(path)[0..-1] | n.id] AS cycle
+                LIMIT 100
             """, {"version_id": repository_version_id})
-            return [r["cycle"] async for r in result]
+            seen: set[tuple[str, ...]] = set()
+            cycles: list[list[str]] = []
+            async for r in result:
+                cycle = list(r["cycle"])
+                key = tuple(sorted(cycle))
+                if key and key not in seen:
+                    seen.add(key)
+                    cycles.append(cycle)
+            return cycles
 
     async def find_shortest_path(self, source_id: str, target_id: str) -> list[dict] | None:
         async with self.driver.session() as session:

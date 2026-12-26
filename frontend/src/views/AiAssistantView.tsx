@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import ChatContainer from '../components/ai/ChatContainer';
 import Logo from '../components/common/Logo';
 import useAppStore from '../store/useAppStore';
-import { createChatSession, sendMessage } from '../api/ai';
+import { createChatSession, listChatSessions, getChatMessages, sendMessage } from '../api/ai';
 import { listRepositories, getRepositoryMetrics } from '../api/repos';
-import { Sparkles, GitBranch, Cpu, FileCode2, Zap, ShieldAlert, Activity } from 'lucide-react';
+import { Sparkles, GitBranch, Cpu, FileCode2, Zap, ShieldAlert, Activity, Plus, MessageSquare } from 'lucide-react';
 
 const AiAssistantView: React.FC = () => {
   const activeRepository = useAppStore((state) => state.activeRepository);
@@ -15,8 +15,65 @@ const AiAssistantView: React.FC = () => {
   const [messages, setMessages] = useState<any[]>([]);
   const [isTyping, setIsTyping] = useState<boolean>(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<Array<{ session_id: string; title?: string }>>([]);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
   const [metrics, setMetrics] = useState<any>({ symbols: 0, files: 0, apis: 0, risks: 0 });
   const [loadingMetrics, setLoadingMetrics] = useState<boolean>(false);
+
+  const makeWelcomeMessage = (repoId: string, repoName: string) => ({
+    id: `init_welcome_${repoId}`,
+    role: 'assistant' as const,
+    content: `Connected to **${repoName}**. Ask about architecture, blast radius, authentication, or API contracts.`,
+    timestamp: new Date().toISOString()
+  });
+
+  const refreshSessions = (repoId: string) => {
+    listChatSessions(repoId, 20)
+      .then((list) => {
+        if (Array.isArray(list)) {
+          const normalized = list
+            .map((s: any) => ({
+              session_id: String(s.session_id || s.id || ''),
+              title: s.title || 'Architecture Chat',
+            }))
+            .filter((s) => s.session_id);
+          setSessions(normalized);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleSelectSession = async (targetSessionId: string) => {
+    if (!activeRepository?.id) return;
+    setSessionId(targetSessionId);
+    setLoadingHistory(true);
+    try {
+      const history = await getChatMessages(targetSessionId, 100);
+      if (Array.isArray(history) && history.length > 0) {
+        setMessages(
+          history.map((m) => ({
+            id: m.id,
+            role: m.role === 'user' ? 'user' : 'assistant',
+            content: m.content,
+            timestamp: m.created_at || new Date().toISOString(),
+          }))
+        );
+      } else {
+        setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
+      }
+    } catch {
+      setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const handleNewChat = () => {
+    setSessionId(null);
+    if (activeRepository) {
+      setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
+    }
+  };
 
   // Load live repository metrics from backend API
   useEffect(() => {
@@ -46,14 +103,9 @@ const AiAssistantView: React.FC = () => {
   useEffect(() => {
     if (activeRepository) {
       setSessionId(null);
-      setMessages([
-        {
-          id: `init_welcome_${activeRepository.id}`,
-          role: 'assistant',
-          content: `Connected to **${activeRepository.name}**. Ask about architecture, blast radius, authentication, or API contracts.`,
-          timestamp: new Date().toISOString()
-        }
-      ]);
+      setSessions([]);
+      setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
+      refreshSessions(activeRepository.id);
     }
   }, [activeRepository?.id]);
 
@@ -104,6 +156,7 @@ const AiAssistantView: React.FC = () => {
         activeSessionId = sessionRes?.session_id || sessionRes?.id || null;
         if (activeSessionId) {
           setSessionId(activeSessionId);
+          refreshSessions(repoId);
         }
       }
 
@@ -168,6 +221,17 @@ const AiAssistantView: React.FC = () => {
 
           {/* Skeuomorphic Tactile Status LED Badge */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {activeRepository && (
+              <button
+                onClick={handleNewChat}
+                className="btn-ghost"
+                style={{ fontSize: 11, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                title="Start new chat session"
+              >
+                <Plus style={{ width: 12, height: 12 }} />
+                New Chat
+              </button>
+            )}
             <div
               className="skeuo-status-badge"
               title={statusText}
@@ -226,6 +290,48 @@ const AiAssistantView: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Persisted Chat Sessions Card */}
+        {activeRepository && sessions.length > 0 && (
+          <div className="skeuo-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 165, overflowY: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <MessageSquare style={{ width: 13, height: 13, color: '#38bdf8' }} />
+                <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8' }}>
+                  Sessions ({sessions.length})
+                </span>
+              </div>
+              {loadingHistory && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Loading...</span>}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {sessions.slice(0, 8).map((s) => {
+                const isSelected = s.session_id === sessionId;
+                return (
+                  <button
+                    key={s.session_id}
+                    onClick={() => handleSelectSession(s.session_id)}
+                    style={{
+                      textAlign: 'left',
+                      fontSize: 11,
+                      padding: '6px 9px',
+                      borderRadius: 8,
+                      border: isSelected ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid var(--glass-border)',
+                      background: isSelected ? 'rgba(56, 189, 248, 0.14)' : 'rgba(15, 23, 42, 0.35)',
+                      color: isSelected ? '#e0f2fe' : 'var(--text-secondary)',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                    title={s.session_id}
+                  >
+                    {s.title || 'Architecture Chat'} ({s.session_id.slice(0, 6)})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Real-Time Telemetry Panel */}
         <div
