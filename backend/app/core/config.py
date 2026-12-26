@@ -166,10 +166,11 @@ class Settings(BaseSettings):
             field
             for field, default_val in insecure_defaults.items()
             if getattr(self.security, field, "") in ("", default_val)
+            or len(str(getattr(self.security, field, ""))) < 32
         ]
         if weak:
             raise ConfigurationError(
-                f"Insecure default security settings in production: {', '.join(weak)}"
+                f"Insecure or weak (<32 chars) security settings in production: {', '.join(weak)}"
             )
 
 settings = Settings()

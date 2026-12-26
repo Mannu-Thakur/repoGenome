@@ -314,6 +314,8 @@ async def create_project(
     actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
     if actor_role is None and not current_user.is_superuser:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this organization")
+    if current_user.is_superuser and not await org_repo.get_by_id(org_uuid):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
     if actor_role not in {MemberRole.OWNER, MemberRole.ADMIN, MemberRole.MEMBER} and not current_user.is_superuser:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Member role or higher required")
 
@@ -344,6 +346,8 @@ async def list_projects(
     role = await org_repo.get_user_role(org_uuid, current_user.id)
     if role is None and not current_user.is_superuser:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this organization")
+    if current_user.is_superuser and not await org_repo.get_by_id(org_uuid):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
     rows = (
         await db.execute(

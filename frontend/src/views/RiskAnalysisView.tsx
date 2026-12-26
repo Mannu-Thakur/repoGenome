@@ -110,8 +110,8 @@ const RiskAnalysisView: React.FC = () => {
         if (!isMounted) return;
 
         const mapped = Array.isArray(riskData)
-          ? riskData.map((r: any) => ({
-              id: r.id || String(Math.random()),
+          ? riskData.map((r: any, idx: number) => ({
+              id: r.id || `risk-${idx}`,
               title: r.title || r.description || 'Architectural Risk Detected',
               severity: (r.severity || r.level || 'MEDIUM').toUpperCase(),
               type: r.type || r.finding_type || 'Architectural Risk',
