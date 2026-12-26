@@ -1,5 +1,5 @@
 import asyncio
-from collections import defaultdict
+from collections import defaultdict, deque
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 import structlog
 
@@ -18,6 +18,21 @@ class ConnectionManager:
     def __init__(self) -> None:
         self._live: set[WebSocket] = set()
         self._repos: dict[str, set[WebSocket]] = defaultdict(set)
+        self._local_events: deque[str] = deque(maxlen=512)
+        self._local_event_set: set[str] = set()
+
+    def _record_local_event(self, event_id: str | None) -> None:
+        if not event_id or event_id in self._local_event_set:
+            return
+        if len(self._local_events) >= (self._local_events.maxlen or 512):
+            oldest = self._local_events.popleft()
+            self._local_event_set.discard(oldest)
+        self._local_events.append(event_id)
+        self._local_event_set.add(event_id)
+
+    def is_local_event(self, event_id: str | None) -> bool:
+        """Return True if this event_id was already broadcast in-process."""
+        return bool(event_id and event_id in self._local_event_set)
 
     async def connect_live(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -38,6 +53,7 @@ class ConnectionManager:
                 self._repos.pop(repository_id, None)
 
     async def broadcast_live(self, payload: dict) -> None:
+        self._record_local_event(payload.get("event_id"))
         stale: list[WebSocket] = []
         for ws in list(self._live):
             try:
@@ -48,6 +64,7 @@ class ConnectionManager:
             self.disconnect_live(ws)
 
     async def broadcast_repo(self, repository_id: str, payload: dict) -> None:
+        self._record_local_event(payload.get("event_id"))
         stale: list[WebSocket] = []
         for ws in list(self._repos.get(repository_id, ())):
             try:
@@ -64,10 +81,20 @@ ws_manager = ConnectionManager()
 
 async def _forward_redis_channel(websocket: WebSocket, channel: str) -> None:
     """Best-effort bridge from Redis Pub/Sub to a connected WebSocket client."""
+    seen_remote: deque[str] = deque(maxlen=256)
+    seen_remote_set: set[str] = set()
     try:
         from app.infrastructure.redis.pubsub import publisher
 
         async for event in publisher.subscribe_channel(channel, connect_timeout=0.3):
+            event_id = str(event["event_id"]) if isinstance(event, dict) and event.get("event_id") else None
+            if event_id:
+                if ws_manager.is_local_event(event_id) or event_id in seen_remote_set:
+                    continue
+                if len(seen_remote) >= (seen_remote.maxlen or 256):
+                    seen_remote_set.discard(seen_remote.popleft())
+                seen_remote.append(event_id)
+                seen_remote_set.add(event_id)
             await websocket.send_json(event)
     except asyncio.CancelledError:
         raise

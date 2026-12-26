@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.infrastructure.postgres.session import get_db
@@ -31,7 +31,12 @@ async def get_graph_summary(repository_id: uuid.UUID, db: AsyncSession = Depends
     return {"nodes": nodes_count, "edges": edges_count}
 
 @router.get("/nodes")
-async def get_graph_nodes(repository_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def get_graph_nodes(
+    repository_id: uuid.UUID,
+    limit: int = Query(default=1000, ge=1, le=5000),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     version_stmt = (
         select(RepositoryVersion.id)
         .join(Repository, RepositoryVersion.repository_id == Repository.id)
@@ -41,12 +46,25 @@ async def get_graph_nodes(repository_id: uuid.UUID, db: AsyncSession = Depends(g
     version_id = (await db.execute(version_stmt)).scalars().first()
     
     if not version_id:
-        return {"nodes": [], "edges": []}
+        return {"nodes": [], "edges": [], "total_nodes": 0, "total_edges": 0, "truncated": False}
 
-    sym_stmt = select(Symbol).where(Symbol.repository_version_id == version_id).limit(1000)
+    total_nodes = (await db.execute(
+        select(func.count(Symbol.id)).where(Symbol.repository_version_id == version_id)
+    )).scalar() or 0
+    total_edges = (await db.execute(
+        select(func.count(Dependency.id)).where(Dependency.repository_version_id == version_id)
+    )).scalar() or 0
+
+    sym_stmt = (
+        select(Symbol)
+        .where(Symbol.repository_version_id == version_id)
+        .order_by(Symbol.name.asc(), Symbol.id.asc())
+        .offset(offset)
+        .limit(limit)
+    )
     symbols = list((await db.execute(sym_stmt)).scalars().all())
 
-    dep_stmt = select(Dependency).where(Dependency.repository_version_id == version_id).limit(2000)
+    dep_stmt = select(Dependency).where(Dependency.repository_version_id == version_id).limit(max(2000, limit * 2))
     deps = list((await db.execute(dep_stmt)).scalars().all())
 
     # Map file records for file paths
@@ -104,5 +122,11 @@ async def get_graph_nodes(repository_id: uuid.UUID, db: AsyncSession = Depends(g
             "outgoing": outgoing_map.get(sid, [])
         })
 
-    return {"nodes": nodes, "edges": edges}
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "total_nodes": total_nodes,
+        "total_edges": total_edges,
+        "truncated": (offset + len(nodes)) < total_nodes,
+    }
 

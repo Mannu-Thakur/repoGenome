@@ -14,9 +14,17 @@ spec:
       labels:
         app: repogenome-api
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
       containers:
         - name: api
           image: repogenome-api:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 8000
           envFrom:
@@ -24,6 +32,15 @@ spec:
                 name: repogenome-config
             - secretRef:
                 name: repogenome-secrets
+          volumeMounts:
+            - name: workspaces
+              mountPath: /tmp/repogenome-workspaces
+          startupProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: 8000
+            failureThreshold: 30
+            periodSeconds: 2
           livenessProbe:
             httpGet:
               path: /api/v1/health/live
@@ -43,3 +60,6 @@ spec:
             requests:
               cpu: "500m"
               memory: "512Mi"
+      volumes:
+        - name: workspaces
+          emptyDir: {}

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import time
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.audit_service import AuditService
@@ -64,8 +64,8 @@ async def _is_token_revoked(jti: str) -> bool:
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str
-    full_name: str
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=1, max_length=255)
 
 
 class UserLogin(BaseModel):
@@ -112,6 +112,8 @@ async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
     user = await user_repo.get_by_email(credentials.email)
     if not user or not user.hashed_password or not verify_password(credentials.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")
 
     await user_repo.update_last_login(user.id)
     await AuditService(db).create_audit_log(
@@ -141,6 +143,8 @@ async def refresh(refresh_req: RefreshTokenRequest, db: AsyncSession = Depends(g
         user = await user_repo.get_by_id(uuid.UUID(token_data.sub))
         if not user:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        if not user.is_active:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")
 
         # Rotate refresh token by revoking the used token's JTI
         await _revoke_token_jti(token_data.jti, token_data.exp)

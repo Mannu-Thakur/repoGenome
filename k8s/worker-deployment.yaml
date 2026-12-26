@@ -14,15 +14,33 @@ spec:
       labels:
         app: repogenome-worker
     spec:
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
       containers:
         - name: worker
           image: repogenome-worker:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           command: ["celery", "-A", "app.workers.worker", "worker", "-l", "info", "--queues=index,ai,webhook"]
           envFrom:
             - configMapRef:
                 name: repogenome-config
             - secretRef:
                 name: repogenome-secrets
+          volumeMounts:
+            - name: workspaces
+              mountPath: /tmp/repogenome-workspaces
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "celery -A app.workers.worker inspect ping -d celery@$HOSTNAME"]
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            timeoutSeconds: 15
           resources:
             limits:
               cpu: "2"
@@ -30,3 +48,6 @@ spec:
             requests:
               cpu: "1"
               memory: "1Gi"
+      volumes:
+        - name: workspaces
+          emptyDir: {}

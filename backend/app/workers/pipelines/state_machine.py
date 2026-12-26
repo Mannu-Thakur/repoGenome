@@ -113,7 +113,9 @@ class JobStateMachine:
             except Exception as err:
                 logger.warning("Failed persisting job state transition to DB", job_id=job_id, error=str(err))
 
+        event_id = str(uuid.uuid4())
         event_payload = {
+            "event_id": event_id,
             "type": "job_progress",
             "job_id": str(job_id),
             "repository_id": resolved_repo_id,
@@ -152,6 +154,7 @@ class JobStateMachine:
                     job_id=str(job_id),
                     event_type="job_progress",
                     data={
+                        "event_id": event_id,
                         "status": new_status,
                         "progress": event_payload["progress"],
                         "step": message,

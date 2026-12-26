@@ -105,6 +105,27 @@ def generate_api_key() -> tuple[str, str]:
     hashed_key = hashlib.sha256(raw_key.encode()).hexdigest()
     return raw_key, hashed_key
 
+_ALWAYS_BLOCKED_NETWORKS = (
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("::/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
+def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, blocked_networks: list) -> None:
+    candidates = [ip]
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        candidates.append(ip.ipv4_mapped)
+    for candidate in candidates:
+        if candidate.is_loopback or candidate.is_link_local or candidate.is_multicast or candidate.is_unspecified:
+            raise SSRFProtectionError(f"IP {ip} is in a blocked range")
+        for blocked in blocked_networks:
+            if candidate in blocked:
+                raise SSRFProtectionError(f"IP {ip} is in blocked range {blocked}")
+
+
 def validate_repository_url(url: str) -> str:
     parsed = urlparse(url)
     if parsed.scheme not in ('https', 'git'):
@@ -112,25 +133,36 @@ def validate_repository_url(url: str) -> str:
     hostname = parsed.hostname
     if not hostname:
         raise SSRFProtectionError("Invalid hostname")
-        
+
     try:
         addr_info = socket.getaddrinfo(hostname, 443)
     except socket.gaierror:
         raise SSRFProtectionError("Cannot resolve hostname")
-        
-    blocked_networks = [ipaddress.ip_network(r) for r in settings.security.ssrf_blocked_ranges]
-    
+
+    blocked_networks = [
+        *[ipaddress.ip_network(r) for r in settings.security.ssrf_blocked_ranges],
+        *_ALWAYS_BLOCKED_NETWORKS,
+    ]
+
     for info in addr_info:
-        ip = ipaddress.ip_address(info[4][0])
-        for blocked in blocked_networks:
-            if ip in blocked:
-                raise SSRFProtectionError(f"IP {ip} is in blocked range {blocked}")
+        raw_ip = info[4][0].split("%", 1)[0]
+        ip = ipaddress.ip_address(raw_ip)
+        _check_ip_allowed(ip, blocked_networks)
     return url
 
+
 def validate_archive_member(member_path: str, extraction_root: str) -> None:
-    if ".." in member_path or member_path.startswith("/") or member_path.startswith("\\\\"):
+    if "\x00" in member_path:
+        raise ArchiveSecurityError("Null byte detected in archive member path")
+    normalized = member_path.replace("\\", "/")
+    if (
+        ".." in normalized.split("/")
+        or normalized.startswith("/")
+        or os.path.isabs(member_path)
+        or (len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha())
+    ):
         raise ArchiveSecurityError("Invalid path traversal detected")
-        
+
     target_path = os.path.abspath(os.path.join(extraction_root, member_path))
     base_path = os.path.abspath(extraction_root)
     # Use commonpath to guard against sibling-prefix attacks like /tmp/target_evil

@@ -1,7 +1,8 @@
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+import structlog
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,12 +11,13 @@ from app.core.dependencies import User, require_auth_in_production
 from app.domain.models import ChatMessage, ChatSession
 from app.infrastructure.postgres.session import get_db
 
+logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["chat"])
 
 
 class ChatMessageRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
-    message: str
+    message: str = Field(min_length=1, max_length=4000)
     repository_id: uuid.UUID | None = None
 
 
@@ -209,7 +211,9 @@ async def send_chat_message(
         raise HTTPException(status_code=403, detail="Access denied to chat session")
 
     saved_repo = await _get_session_repo(session_id, db)
-    repo_id = request.repository_id or saved_repo
+    if saved_repo is not None and request.repository_id is not None and request.repository_id != saved_repo:
+        raise HTTPException(status_code=400, detail="Chat session is bound to a different repository")
+    repo_id = saved_repo or request.repository_id
     if repo_id is None:
         raise HTTPException(status_code=404, detail="Chat session not found or missing repository_id")
 
@@ -242,6 +246,7 @@ async def send_chat_message(
         return response
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         await db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Failed processing chat message", session_id=str(session_id))
+        raise HTTPException(status_code=500, detail="Failed to process chat message")

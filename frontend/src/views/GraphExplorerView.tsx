@@ -65,17 +65,25 @@ const GraphExplorerView: React.FC = () => {
     setSelectedNode(null);
     getGraphNodes(currentRepoId)
       .then((res: any) => {
-        if (isMounted && activeRepository?.id === currentRepoId && res && Array.isArray(res.nodes) && res.nodes.length > 0) {
-          setGraphNodes(res.nodes);
-          const edgesArr = Array.isArray(res.edges) ? res.edges : [];
-          setGraphEdges(edgesArr);
-          setSelectedNode(res.nodes[0]);
-          try {
-            useGraphStore.getState().setNodesAndEdges(res.nodes, edgesArr);
-          } catch {}
-        }
+        if (!isMounted || activeRepository?.id !== currentRepoId) return;
+        const nodesArr = Array.isArray(res?.nodes) ? res.nodes : [];
+        const edgesArr = Array.isArray(res?.edges) ? res.edges : [];
+        setGraphNodes(nodesArr);
+        setGraphEdges(edgesArr);
+        setSelectedNode(nodesArr.length > 0 ? nodesArr[0] : null);
+        try {
+          useGraphStore.getState().setNodesAndEdges(nodesArr, edgesArr);
+        } catch {}
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!isMounted || activeRepository?.id !== currentRepoId) return;
+        setGraphNodes([]);
+        setGraphEdges([]);
+        setSelectedNode(null);
+        try {
+          useGraphStore.getState().setNodesAndEdges([], []);
+        } catch {}
+      })
       .finally(() => {
         if (isMounted && activeRepository?.id === currentRepoId) setIsLoading(false);
       });

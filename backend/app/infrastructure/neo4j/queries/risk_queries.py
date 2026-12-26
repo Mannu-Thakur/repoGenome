@@ -22,8 +22,8 @@ class RiskQueries:
             result = await session.run("""
                 MATCH (n:Symbol {repository_version_id: $version_id})
                 WITH n,
-                     size([(n)<-[]-() | 1]) AS fan_in,
-                     size([(n)-[]->() | 1]) AS fan_out
+                     COUNT { (n)<-[]-() } AS fan_in,
+                     COUNT { (n)-[]->() } AS fan_out
                 WHERE fan_in >= $min_degree OR fan_out >= $min_degree
                 RETURN n.id AS id, n.name AS name, n.qualified_name AS qualified_name,
                        fan_in, fan_out, (fan_in + fan_out) AS total_degree

@@ -10,7 +10,7 @@ _pool: Any = None
 
 def get_redis_pool() -> Any:
     global _pool
-    if aioredis is None:
+    if aioredis is None or not settings.redis.url or not settings.redis.url.strip():
         return None
     if _pool is None:
         _pool = aioredis.ConnectionPool.from_url(

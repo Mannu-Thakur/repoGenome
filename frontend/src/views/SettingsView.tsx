@@ -142,8 +142,8 @@ const SettingsView: React.FC = () => {
       const refreshToken = localStorage.getItem('refresh_token') || '';
       if (refreshToken) {
         await logoutUser(refreshToken).catch(() => {});
-        localStorage.removeItem('refresh_token');
       }
+      localStorage.removeItem('refresh_token');
     } catch {
       // ignore storage errors
     }

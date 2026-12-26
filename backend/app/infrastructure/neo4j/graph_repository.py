@@ -92,10 +92,12 @@ class GraphRepository:
             """, {"id": endpoint["id"], "props": endpoint, "handler_id": handler_symbol_id})
 
     async def create_db_entity(self, entity: dict, accessor_symbol_ids: list[str], access_type: str) -> None:
-        # Fixed: validate access_type against whitelist to prevent Cypher injection
-        # (previously f-string interpolated user-controlled access_type directly into Cypher)
+        # Validate access_type strictly against whitelist to prevent Cypher injection
         ALLOWED_ACCESS_TYPES = {'read': 'READS_FROM', 'write': 'WRITES_TO'}
-        rel_type = ALLOWED_ACCESS_TYPES.get(str(access_type).lower(), 'READS_FROM')
+        key = str(access_type).strip().lower()
+        if key not in ALLOWED_ACCESS_TYPES:
+            raise ValueError(f"Unsupported database access_type: {access_type!r}. Expected 'read' or 'write'.")
+        rel_type = ALLOWED_ACCESS_TYPES[key]
         query = f"""
             MERGE (db:DatabaseEntity {{id: $id}})
             SET db += $props
@@ -159,5 +161,7 @@ class GraphRepository:
             """, {"version_id": repository_version_id})
             stats = {}
             async for record in result:
-                stats[record["label"]] = record["count"]
+                label = record["label"]
+                if label is not None:
+                    stats[label] = record["count"]
             return stats

@@ -70,9 +70,9 @@ async def upload_repository_archive(
     except HTTPException:
         shutil.rmtree(extracted_dir, ignore_errors=True)
         raise
-    except Exception as exc:
+    except Exception:
         shutil.rmtree(extracted_dir, ignore_errors=True)
-        raise HTTPException(status_code=400, detail=f"Failed to process archive: {str(exc)}")
+        raise HTTPException(status_code=400, detail="Failed to process uploaded archive")
     finally:
         shutil.rmtree(temp_root, ignore_errors=True)
 

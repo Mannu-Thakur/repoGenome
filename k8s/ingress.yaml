@@ -3,8 +3,11 @@ kind: Ingress
 metadata:
   name: repogenome-ingress
   annotations:
-    kubernetes.io/ingress.class: nginx
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "500m"
 spec:
+  ingressClassName: nginx
   rules:
     - host: api.repogenome.internal
       http:

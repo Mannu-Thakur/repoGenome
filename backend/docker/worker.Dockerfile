@@ -1,7 +1,7 @@
 # Stage 1: builder
 FROM python:3.12-slim AS builder
 
-RUN apt-get update || apt-get update --fix-missing && apt-get install -y --no-install-recommends \
+RUN (apt-get update || apt-get update --fix-missing) && apt-get install -y --no-install-recommends \
     git \
     curl \
     gcc \
@@ -24,11 +24,13 @@ RUN pip install --no-deps --prefix=/install .
 # Stage 2: runtime
 FROM python:3.12-slim
 
-RUN apt-get update || apt-get update --fix-missing && apt-get install -y --no-install-recommends \
+RUN (apt-get update || apt-get update --fix-missing) && apt-get install -y --no-install-recommends \
     libpq5 \
     curl \
     git \
     && rm -rf /var/lib/apt/lists/*
+
+ENV GIT_PYTHON_REFRESH=quiet
 
 COPY --from=builder /install /usr/local
 
@@ -37,6 +39,10 @@ USER appuser
 
 WORKDIR /app
 COPY --chown=appuser:appuser app/ ./app/
+COPY --chown=appuser:appuser migrations/ ./migrations/
+
+HEALTHCHECK --interval=60s --timeout=15s --retries=3 \
+  CMD celery -A app.workers.worker inspect ping -d celery@$HOSTNAME || exit 1
 
 CMD ["celery", "-A", "app.workers.worker", "worker"]
 

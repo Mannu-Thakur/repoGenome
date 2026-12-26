@@ -30,7 +30,9 @@ class LoggingMiddleware(BaseHTTPMiddleware):
                 user_agent=request.headers.get("User-Agent", "")
             )
             
-            http_requests_total.labels(method=request.method, path=request.url.path, status=status_code).inc()
-            http_request_duration_seconds.labels(method=request.method, path=request.url.path).observe(duration_ms / 1000)
+            route = request.scope.get("route")
+            metric_path = getattr(route, "path", None) or "unmatched"
+            http_requests_total.labels(method=request.method, path=metric_path, status=status_code).inc()
+            http_request_duration_seconds.labels(method=request.method, path=metric_path).observe(duration_ms / 1000)
             
         return response

@@ -41,6 +41,7 @@ class RiskAnalysisStage(BasePipelineStage):
         calculator = RiskCalculator(RiskPolicy(), RiskRuleEngine())
         fan_in = algos.compute_fan_in() if graph.number_of_nodes() > 0 else {}
         fan_out = algos.compute_fan_out() if graph.number_of_nodes() > 0 else {}
+        centrality = algos.compute_betweenness_centrality() if graph.number_of_nodes() > 1 else {}
 
         sym_by_id = {str(s["id"]): s for s in symbols}
         all_files = [str(p).lower() for p in (context.data.get("files") or [])]
@@ -65,6 +66,7 @@ class RiskAnalysisStage(BasePipelineStage):
                     "explanation": description,
                     "evidence": {"smell_type": smell.smell_type, "symbol_id": node_key},
                     "recommendations": [f"Refactor {smell.smell_type.lower()} to reduce coupling."],
+                    "graph_node_id": node_key,
                 }
             )
 
@@ -87,22 +89,27 @@ class RiskAnalysisStage(BasePipelineStage):
                     "churn": churn_score,
                     "fan_in": float(fan_in.get(sid, 0)),
                     "fan_out": float(fan_out.get(sid, 0)),
+                    "centrality": float(centrality.get(sid, 0.0)),
                     "test_coverage": test_coverage_est,
                 },
             )
-            if summary.findings:
+            for finding in summary.findings:
                 findings.append(
                     {
-                        "finding_type": _map_finding_type(summary.findings[0].finding_type),
-                        "severity": _map_risk_level(summary.findings[0].severity),
+                        "finding_type": _map_finding_type(finding.finding_type),
+                        "severity": _map_risk_level(finding.severity),
                         "score": round(summary.overall_risk_score, 2),
                         "target_type": "FILE",
                         "target_id": sym["file_path"],
                         "target_name": sym["name"],
-                        "description": summary.findings[0].description,
+                        "description": finding.description,
                         "explanation": summary.explanations.details,
-                        "evidence": summary.explanations.factors,
+                        "evidence": {
+                            **summary.explanations.factors,
+                            "centrality": round(float(centrality.get(sid, 0.0)), 4),
+                        },
                         "recommendations": ["Decompose complex logic and review callers."],
+                        "graph_node_id": sid,
                     }
                 )
 

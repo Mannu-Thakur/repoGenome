@@ -1,5 +1,7 @@
+import os
 from typing import Any, Optional
 import structlog
+from app.infrastructure.git.clone_manager import clone_manager
 from app.workers.pipelines.state_machine import JobStateMachine
 from app.workers.pipelines.stages.base_stage import PipelineContext
 from app.workers.pipelines.stages.fetch import FetchStage
@@ -79,32 +81,53 @@ class IndexPipeline:
         )
         total_stages = len(self.stages)
 
-        for i, stage in enumerate(self.stages):
-            progress = int(((i + 1) / total_stages) * 100)
-            await self.state_machine.transition(
-                job_id,
-                "IN_PROGRESS",
-                progress=progress,
-                message=f"Executing {stage.name}",
-                db_session=db_session,
-                repository_id=repository_id,
-            )
-
-            result = await stage.execute(context)
-            if not result.success:
-                logger.bind(job_id=job_id, stage=stage.name).error(
-                    f"Stage failed: {result.message}",
-                    exc_info=result.error,
-                )
+        try:
+            for i, stage in enumerate(self.stages):
+                progress = int(((i + 1) / total_stages) * 100)
                 await self.state_machine.transition(
                     job_id,
-                    "FAILED",
+                    "IN_PROGRESS",
                     progress=progress,
-                    message=f"Stage {stage.name} failed: {result.message}",
+                    message=f"Executing {stage.name}",
                     db_session=db_session,
                     repository_id=repository_id,
                 )
-                return context
+
+                result = await stage.execute(context)
+                if not result.success:
+                    logger.bind(job_id=job_id, stage=stage.name).error(
+                        f"Stage failed: {result.message}",
+                        exc_info=result.error,
+                    )
+                    await self.state_machine.transition(
+                        job_id,
+                        "FAILED",
+                        progress=progress,
+                        message=f"Stage {stage.name} failed: {result.message}",
+                        db_session=db_session,
+                        repository_id=repository_id,
+                    )
+                    return context
+        except Exception as exc:
+            logger.bind(job_id=job_id).exception("Unhandled pipeline exception", error=str(exc))
+            await self.state_machine.transition(
+                job_id,
+                "FAILED",
+                progress=0,
+                message=f"Pipeline failed: {str(exc)[:300]}",
+                db_session=db_session,
+                repository_id=repository_id,
+            )
+            raise
+        finally:
+            if context.data.get("cleanup_workspace") and context.data.get("cloned_path"):
+                cloned_path = context.data["cloned_path"]
+                if os.path.exists(str(cloned_path)):
+                    try:
+                        clone_manager.cleanup(cloned_path)
+                        context.data["cleanup_workspace"] = False
+                    except Exception as cleanup_err:
+                        logger.warning("Failed to clean up cloned workspace", error=str(cleanup_err))
 
         logger.bind(job_id=job_id).info("IndexPipeline completed successfully")
         return context

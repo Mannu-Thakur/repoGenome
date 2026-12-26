@@ -1,19 +1,21 @@
 from typing import Optional
 import uuid
+import structlog
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.ai_service import AIService, FinalResponse, get_ai_service
 from app.core.dependencies import User, require_auth_in_production
 from app.infrastructure.postgres.session import get_db
 
+logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/repositories/{repository_id}/query", tags=["queries"])
 
 
 class QueryRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
-    query: str
+    query: str = Field(min_length=1, max_length=4000)
 
 
 @router.post("", response_model=FinalResponse)
@@ -33,6 +35,9 @@ async def execute_query(
         if current_user is not None:
             await db.commit()
         return response
-    except Exception as e:
+    except HTTPException:
+        raise
+    except Exception:
         await db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Failed executing AI query", repository_id=str(repository_id))
+        raise HTTPException(status_code=500, detail="Failed to execute query")

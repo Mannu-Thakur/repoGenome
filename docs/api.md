@@ -13,7 +13,7 @@ All API routes are mounted under `/api/v1` unless noted otherwise.
 ## Auth, Users & Organizations
 - `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`
 - `GET /api/v1/users/me`, `PATCH /api/v1/users/me`
-- `GET /api/v1/users/me/api-keys`, `POST /api/v1/users/me/api-keys`, `DELETE /api/v1/users/me/api-keys/{key_id}`
+- `GET /api/v1/users/me/api-keys`, `POST /api/v1/users/me/api-keys`, `DELETE /api/v1/users/me/api-keys/{key_id}` — API keys authenticate via `X-API-Key` or `Authorization: Bearer rg_...`.
 - `GET /api/v1/organizations`, `POST /api/v1/organizations` (and membership RBAC routes)
 - `GET /api/v1/audit` — Paginated audit event log filtered by organization or user.
 
@@ -25,7 +25,7 @@ All API routes are mounted under `/api/v1` unless noted otherwise.
 
 ## Graph, Code Intelligence & Architecture Analytics
 - `GET /api/v1/repositories/{repository_id}/graph/summary`
-- `GET /api/v1/repositories/{repository_id}/graph/nodes`
+- `GET /api/v1/repositories/{repository_id}/graph/nodes` — Supports optional `limit` (`1..5000`) and `offset` pagination; returns `nodes`, `edges`, `total_nodes`, `total_edges`, and `truncated`.
 - `GET /api/v1/repositories/{repository_id}/architecture/metrics` — Degree/betweenness centrality, fan-in/fan-out hotspots, modularity communities, and SCC cycle groups.
 - `GET /api/v1/repositories/{repository_id}/architecture/smells` — God classes, high fan-in/fan-out, circular dependencies, dead modules, and unstable modules.
 - `POST /api/v1/repositories/{repository_id}/architecture/layer-check` — Validate dependencies against caller-supplied or default Clean Architecture layer rules.
