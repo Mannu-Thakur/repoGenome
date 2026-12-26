@@ -1,3 +1,4 @@
+import re
 import git
 from pathlib import Path
 from datetime import datetime, timezone
@@ -5,14 +6,25 @@ from collections import defaultdict
 from app.analysis.git_analysis.models import CommitData, FileChurn
 from app.core.exceptions import AnalysisError
 
+_SAFE_REV_RE = re.compile(r"^[a-zA-Z0-9._/\-~^]{1,255}$")
+
+
+def _validate_rev(value: str, label: str = "revision") -> str:
+    clean = (value or "").strip()
+    if not clean or clean.startswith("-") or ".." in clean or not _SAFE_REV_RE.match(clean):
+        raise AnalysisError(f"Invalid git {label}: {value!r}")
+    return clean
+
+
 class GitAnalyzer:
     def __init__(self, repo_path: Path):
         self.repo = git.Repo(str(repo_path))
     
     def get_commits(self, branch: str, max_count: int = 1000) -> list[CommitData]:
         """Read real commit history from git object store."""
+        safe_branch = _validate_rev(branch, "branch")
         commits = []
-        for commit in self.repo.iter_commits(branch, max_count=max_count):
+        for commit in self.repo.iter_commits(safe_branch, max_count=max_count):
             commits.append(CommitData(
                 commit_hash=commit.hexsha,
                 short_sha=commit.hexsha[:7],
@@ -64,8 +76,10 @@ class GitAnalyzer:
     
     def get_changed_files(self, base_sha: str, head_sha: str) -> list[str]:
         """Get files changed between two commits."""
+        safe_base = _validate_rev(base_sha, "base_sha")
+        safe_head = _validate_rev(head_sha, "head_sha")
         try:
-            diff = self.repo.git.diff('--name-only', base_sha, head_sha)
+            diff = self.repo.git.diff('--name-only', safe_base, safe_head)
             return [f for f in diff.strip().split('\n') if f]
         except git.GitCommandError as e:
             raise AnalysisError(f'Git diff failed: {e}')

@@ -35,8 +35,11 @@ class SecureArchiveExtractor:
                     continue
                 target_path = (dest_resolved / member.filename).resolve()
                 validate_archive_member(member.filename, str(dest_resolved))
+                if not target_path.is_relative_to(dest_resolved):
+                    raise ArchiveSecurityError(f'Resolved path escapes extraction root: {member.filename}')
                 target_path.parent.mkdir(parents=True, exist_ok=True)
                 member_written = 0
+                compressed_bytes = max(1, member.compress_size)
                 with zf.open(member, 'r') as src, target_path.open('wb') as out:
                     while True:
                         chunk = src.read(65536)
@@ -48,6 +51,11 @@ class SecureArchiveExtractor:
                             raise ArchiveSecurityError(f'File exceeded maximum extracted size: {member.filename}')
                         if total_written > MAX_TOTAL_SIZE:
                             raise ArchiveSecurityError('Archive exceeded maximum total extracted size')
+                        # Guard against spoofed header file_size zip bombs using actual written bytes
+                        if member_written > 10 * 1024 * 1024 and (member_written / compressed_bytes) > MAX_COMPRESSION_RATIO:
+                            raise ArchiveSecurityError(
+                                f'Actual compression ratio exceeded limit (possible zip bomb): {member.filename}'
+                            )
                         out.write(chunk)
 
     def _validate_member_path(self, member_path: str, dest: Path) -> None:

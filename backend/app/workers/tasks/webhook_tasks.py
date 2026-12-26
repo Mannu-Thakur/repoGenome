@@ -26,7 +26,37 @@ def _extract_candidate_urls(payload: Dict[str, Any]) -> set[str]:
     return urls
 
 
-async def _run_webhook_incremental(payload: Dict[str, Any]) -> bool:
+def _extract_branch_from_ref(ref: Any) -> str | None:
+    if isinstance(ref, str) and ref.startswith("refs/heads/"):
+        branch = ref[len("refs/heads/") :].strip()
+        return branch or None
+    return None
+
+
+async def _mark_job_failed(job_id: str, error_message: str) -> None:
+    from app.infrastructure.postgres.session import AsyncSessionLocal, dispose_engine
+    from app.workers.pipelines.state_machine import JobStateMachine
+
+    try:
+        async with AsyncSessionLocal() as session:
+            await JobStateMachine().transition(
+                job_id,
+                "FAILED",
+                progress=0,
+                message=error_message[:950],
+                db_session=session,
+            )
+    finally:
+        try:
+            await dispose_engine()
+        except Exception:
+            pass
+
+
+async def _run_webhook_incremental(
+    payload: Dict[str, Any],
+    job_id_out: list[str] | None = None,
+) -> bool:
     from app.domain.enums import JobStatus, JobTrigger, JobType
     from app.domain.models import IndexJob, Repository, RepositorySource, RepositoryVersion
     from app.infrastructure.neo4j.driver import close_driver, get_driver
@@ -66,6 +96,9 @@ async def _run_webhook_incremental(payload: Dict[str, Any]) -> bool:
                 commit_sha=commit_sha,
                 base_commit_sha=str(base_sha)[:40] if base_sha else None,
             )
+            job_id_str = str(job.id)
+            if job_id_out is not None:
+                job_id_out.append(job_id_str)
             version = RepositoryVersion(
                 id=uuid.uuid4(),
                 repository_id=src.repository_id,
@@ -76,11 +109,12 @@ async def _run_webhook_incremental(payload: Dict[str, Any]) -> bool:
             await session.commit()
 
             try:
-                neo4j_driver = await get_driver()
+                neo4j_driver = await asyncio.wait_for(get_driver(), timeout=5.0)
             except Exception:
                 neo4j_driver = None
 
-            enriched_payload = {**payload, "id": str(job.id)}
+            branch = _extract_branch_from_ref(payload.get("ref"))
+            enriched_payload = {**payload, "id": job_id_str}
             pipeline = IncrementalPipeline()
             await pipeline.execute(
                 enriched_payload,
@@ -88,6 +122,7 @@ async def _run_webhook_incremental(payload: Dict[str, Any]) -> bool:
                 repository_version_id=str(version.id),
                 db_session=session,
                 neo4j_driver=neo4j_driver,
+                branch=branch,
             )
             return True
     finally:
@@ -109,9 +144,18 @@ def process_github_webhook(self: Any, event_type: str, payload: Dict[str, Any]) 
         logger.info("Skipping non-push webhook event")
         return
 
+    created_job_ids: list[str] = []
     try:
-        asyncio.run(_run_webhook_incremental(payload))
+        asyncio.run(_run_webhook_incremental(payload, job_id_out=created_job_ids))
         logger.info("process_github_webhook task completed successfully")
     except Exception as exc:
         logger.exception("process_github_webhook task failed", exc=exc)
+        if getattr(self.request, "retries", 0) >= self.max_retries:
+            job_id = created_job_ids[0] if created_job_ids else payload.get("id")
+            if job_id:
+                try:
+                    asyncio.run(_mark_job_failed(str(job_id), f"Webhook incremental failed after retries: {exc}"))
+                except Exception:
+                    pass
+            raise
         self.retry(exc=exc, countdown=10)
