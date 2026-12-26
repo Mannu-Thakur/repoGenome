@@ -37,7 +37,8 @@ class CodeRetriever:
                 for f in files:
                     clean_f = f.strip()
                     if clean_f:
-                        filters.append(FileRecord.path.ilike(f"%{clean_f}%"))
+                        escaped_f = clean_f.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                        filters.append(FileRecord.path.ilike(f"%{escaped_f}%", escape="\\"))
             if not filters:
                 return results
 

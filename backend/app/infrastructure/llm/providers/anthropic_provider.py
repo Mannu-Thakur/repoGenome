@@ -49,11 +49,15 @@ class AnthropicProvider(LLMProvider):
 
             response = await self._client.messages.create(**kwargs)
             latency = (time.monotonic() - start) * 1000
-            
+            text_content = next(
+                (getattr(block, "text", "") for block in (getattr(response, "content", None) or []) if getattr(block, "text", None) is not None),
+                "",
+            )
+            usage = getattr(response, "usage", None)
             return LLMResponse(
-                content=response.content[0].text,
-                prompt_tokens=response.usage.input_tokens,
-                completion_tokens=response.usage.output_tokens,
+                content=text_content,
+                prompt_tokens=usage.input_tokens if usage else 0,
+                completion_tokens=usage.output_tokens if usage else 0,
                 model=response.model,
                 latency_ms=latency,
                 finish_reason=response.stop_reason or 'unknown',

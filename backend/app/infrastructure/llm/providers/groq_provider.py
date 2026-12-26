@@ -42,6 +42,8 @@ class GroqProvider(LLMProvider):
                 temperature=temperature,
             )
             latency = (time.monotonic() - start) * 1000
+            if not response.choices:
+                raise LLMProviderError(provider='groq', detail='Groq returned no choices')
             return LLMResponse(
                 content=response.choices[0].message.content or '',
                 prompt_tokens=response.usage.prompt_tokens if response.usage else 0,
@@ -50,6 +52,8 @@ class GroqProvider(LLMProvider):
                 latency_ms=latency,
                 finish_reason=response.choices[0].finish_reason or 'unknown',
             )
+        except LLMProviderError:
+            raise
         except RateLimitError as e:
             raise LLMProviderError(provider='groq', detail='Groq rate limit exceeded') from e
         except APIConnectionError as e:
@@ -75,6 +79,8 @@ class GroqProvider(LLMProvider):
                 max_tokens=max_tokens,
                 temperature=0.0,
             )
+            if not response.choices:
+                raise LLMProviderError(provider="groq", detail="Groq returned no choices")
             raw_content = (response.choices[0].message.content or "").strip()
             if not raw_content:
                 raise LLMProviderError(provider="groq", detail="Groq returned empty structured output")
