@@ -24,6 +24,8 @@ services:
       - ./app:/app/app
       - ./migrations:/app/migrations
       - workspaces:/tmp/repogenome-workspaces
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   worker-index:
@@ -36,6 +38,13 @@ services:
       - .env
     volumes:
       - workspaces:/tmp/repogenome-workspaces
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.worker inspect ping -d celery@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,6 +64,13 @@ services:
       - .env
     volumes:
       - workspaces:/tmp/repogenome-workspaces
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.worker inspect ping -d celery@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,6 +90,13 @@ services:
       - .env
     volumes:
       - workspaces:/tmp/repogenome-workspaces
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.worker inspect ping -d celery@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
