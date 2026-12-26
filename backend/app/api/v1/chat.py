@@ -7,7 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.ai_service import AIService, FinalResponse, get_ai_service
-from app.core.dependencies import User, require_auth_in_production
+from app.core.dependencies import User, ensure_repository_access, require_auth_in_production
 from app.domain.models import ChatMessage, ChatSession
 from app.infrastructure.postgres.session import get_db
 
@@ -67,7 +67,8 @@ async def _save_session_cache(session_id: uuid.UUID, repository_id: uuid.UUID) -
         from app.infrastructure.redis.client import get_redis_client
 
         client = get_redis_client()
-        await client.set(f"chat_session:{session_id}", str(repository_id), ex=86400)
+        if client is not None:
+            await client.set(f"chat_session:{session_id}", str(repository_id), ex=86400)
     except Exception:
         pass
     SESSION_REPO_MAP[session_id] = repository_id
@@ -78,11 +79,12 @@ async def _get_session_repo(session_id: uuid.UUID, db: AsyncSession) -> uuid.UUI
         from app.infrastructure.redis.client import get_redis_client
 
         client = get_redis_client()
-        val = await client.get(f"chat_session:{session_id}")
-        if val:
-            repo_uuid = uuid.UUID(val)
-            SESSION_REPO_MAP[session_id] = repo_uuid
-            return repo_uuid
+        if client is not None:
+            val = await client.get(f"chat_session:{session_id}")
+            if val:
+                repo_uuid = uuid.UUID(val)
+                SESSION_REPO_MAP[session_id] = repo_uuid
+                return repo_uuid
     except Exception:
         pass
 
@@ -112,6 +114,7 @@ async def create_chat_session(
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
 ) -> ChatSessionResponse:
+    await ensure_repository_access(db, repository_id, current_user)
     if len(SESSION_REPO_MAP) > 1000:
         for k in list(SESSION_REPO_MAP.keys())[:200]:
             SESSION_REPO_MAP.pop(k, None)
@@ -142,6 +145,7 @@ async def list_chat_sessions(
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
 ) -> List[ChatSessionResponse]:
+    await ensure_repository_access(db, repository_id, current_user)
     if current_user is None:
         return [
             ChatSessionResponse(session_id=sid, repository_id=rid, title="Architecture Chat")
@@ -285,6 +289,8 @@ async def send_chat_message(
     chat_session = (
         await db.execute(select(ChatSession).where(ChatSession.id == session_id))
     ).scalars().first()
+    if chat_session is None and current_user is not None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
     if chat_session is not None and current_user is not None and chat_session.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied to chat session")
 
@@ -294,6 +300,7 @@ async def send_chat_message(
     repo_id = saved_repo or request.repository_id
     if repo_id is None:
         raise HTTPException(status_code=404, detail="Chat session not found or missing repository_id")
+    await ensure_repository_access(db, repo_id, current_user)
 
     try:
         response = await ai_service.process_query(

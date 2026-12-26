@@ -1,9 +1,11 @@
+from typing import Optional
 import uuid
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.index_service import serialize_index_job
+from app.core.dependencies import User, ensure_repository_access, require_auth_in_production
 from app.core.exceptions import RepoGenomeError
 from app.domain.enums import JobStatus
 from app.infrastructure.postgres.repositories.index_job_repository import IndexJobRepository
@@ -12,20 +14,34 @@ from app.workers.pipelines.state_machine import JobStateMachine
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
+_WRITE_ROLES = {"owner", "admin", "member"}
 
 
 @router.get("/{job_id}")
-async def get_job(job_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def get_job(
+    job_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
+):
     repo = IndexJobRepository(db)
     job = await repo.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    await ensure_repository_access(db, job.repository_id, current_user)
     return serialize_index_job(job)
 
 
 @router.post("/{job_id}/cancel")
-async def cancel_job(job_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def cancel_job(
+    job_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
+):
     repo = IndexJobRepository(db)
+    existing = await repo.get(job_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Job not found")
+    await ensure_repository_access(db, existing.repository_id, current_user, allowed_roles=_WRITE_ROLES)
     try:
         updated_job = await repo.transition_status(job_id, JobStatus.CANCELLED)
         await db.commit()

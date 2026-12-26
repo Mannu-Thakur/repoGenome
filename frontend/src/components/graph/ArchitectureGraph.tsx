@@ -35,6 +35,7 @@ export interface ArchitectureGraphRef {
   setLayout: (layoutName: string) => void;
   filterNodes: (searchTerm: string) => void;
   findShortestPath: (sourceNameOrId: string, targetNameOrId: string) => boolean;
+  focusNode: (nodeIdOrName: string) => boolean;
 }
 
 interface ArchitectureGraphProps {
@@ -165,6 +166,24 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
       });
 
       return path && path.length > 0;
+    },
+    focusNode: (nodeIdOrName: string) => {
+      if (!cyRef.current) return false;
+      const cy = cyRef.current;
+      const targetKey = nodeIdOrName.toLowerCase().trim();
+      const matched = cy.nodes().filter(
+        (n) => n.id().toLowerCase() === targetKey || (n.data('name') || '').toLowerCase() === targetKey
+      ).first();
+      if (!matched || matched.length === 0) return false;
+      cy.elements().unselect().style('opacity', 0.25);
+      const neighborhood = matched.closedNeighborhood();
+      neighborhood.style('opacity', 1);
+      matched.select();
+      cy.animate({
+        fit: { eles: neighborhood, padding: 80 },
+        duration: 350,
+      } as any);
+      return true;
     }
   }));
 

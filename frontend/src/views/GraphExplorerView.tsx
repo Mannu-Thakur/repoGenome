@@ -23,9 +23,15 @@ const GraphExplorerView: React.FC = () => {
   const setRepositories = useAppStore((state) => state.setRepositories);
   const setActiveTabGlobal = useAppStore((state) => state.setActiveTab);
   const setSelectedImpactTarget = useAppStore((state) => state.setSelectedImpactTarget);
+  const selectedGraphNodeId = useAppStore((state) => state.selectedGraphNodeId);
+  const setSelectedGraphNodeId = useAppStore((state) => state.setSelectedGraphNodeId);
 
   const [graphNodes, setGraphNodes] = useState<any[]>([]);
   const [graphEdges, setGraphEdges] = useState<any[]>([]);
+  const [totalNodes, setTotalNodes] = useState<number>(0);
+  const [totalEdges, setTotalEdges] = useState<number>(0);
+  const [truncated, setTruncated] = useState<boolean>(false);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [selectedNode, setSelectedNode] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [layoutName, setLayoutName] = useState<string>('cose');
@@ -63,13 +69,16 @@ const GraphExplorerView: React.FC = () => {
 
     setIsLoading(true);
     setSelectedNode(null);
-    getGraphNodes(currentRepoId)
+    getGraphNodes(currentRepoId, { limit: 1000, offset: 0 })
       .then((res: any) => {
         if (!isMounted || activeRepository?.id !== currentRepoId) return;
         const nodesArr = Array.isArray(res?.nodes) ? res.nodes : [];
         const edgesArr = Array.isArray(res?.edges) ? res.edges : [];
         setGraphNodes(nodesArr);
         setGraphEdges(edgesArr);
+        setTotalNodes(typeof res?.total_nodes === 'number' ? res.total_nodes : nodesArr.length);
+        setTotalEdges(typeof res?.total_edges === 'number' ? res.total_edges : edgesArr.length);
+        setTruncated(Boolean(res?.truncated));
         setSelectedNode(nodesArr.length > 0 ? nodesArr[0] : null);
         try {
           useGraphStore.getState().setNodesAndEdges(nodesArr, edgesArr);
@@ -79,6 +88,9 @@ const GraphExplorerView: React.FC = () => {
         if (!isMounted || activeRepository?.id !== currentRepoId) return;
         setGraphNodes([]);
         setGraphEdges([]);
+        setTotalNodes(0);
+        setTotalEdges(0);
+        setTruncated(false);
         setSelectedNode(null);
         try {
           useGraphStore.getState().setNodesAndEdges([], []);
@@ -90,6 +102,48 @@ const GraphExplorerView: React.FC = () => {
 
     return () => { isMounted = false; };
   }, [activeRepository?.id]);
+
+  // Focus node requested from another view (e.g. Risk Analysis -> View in Graph)
+  useEffect(() => {
+    if (!selectedGraphNodeId || graphNodes.length === 0) return;
+    const match = graphNodes.find((n) => n.id === selectedGraphNodeId || n.name === selectedGraphNodeId);
+    if (match) {
+      setSelectedNode(match);
+      setTimeout(() => {
+        graphRef.current?.focusNode(match.id);
+      }, 200);
+      setSelectedGraphNodeId('');
+    }
+  }, [selectedGraphNodeId, graphNodes, setSelectedGraphNodeId]);
+
+  const handleLoadMore = async () => {
+    const currentRepoId = activeRepository?.id;
+    if (!currentRepoId || loadingMore || !truncated) return;
+    setLoadingMore(true);
+    try {
+      const res: any = await getGraphNodes(currentRepoId, { limit: 1000, offset: graphNodes.length });
+      const nextNodes = Array.isArray(res?.nodes) ? res.nodes : [];
+      const nextEdges = Array.isArray(res?.edges) ? res.edges : [];
+      const nodeMap = new Map<string, any>();
+      [...graphNodes, ...nextNodes].forEach((n) => nodeMap.set(n.id, n));
+      const edgeMap = new Map<string, any>();
+      [...graphEdges, ...nextEdges].forEach((e) => edgeMap.set(e.id, e));
+      const mergedNodes = Array.from(nodeMap.values());
+      const mergedEdges = Array.from(edgeMap.values());
+      setGraphNodes(mergedNodes);
+      setGraphEdges(mergedEdges);
+      setTotalNodes(typeof res?.total_nodes === 'number' ? res.total_nodes : mergedNodes.length);
+      setTotalEdges(typeof res?.total_edges === 'number' ? res.total_edges : mergedEdges.length);
+      setTruncated(Boolean(res?.truncated));
+      try {
+        useGraphStore.getState().setNodesAndEdges(mergedNodes, mergedEdges);
+      } catch {}
+    } catch {
+      showToast('Failed to load additional graph nodes');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   // Filter based on active tab
   useEffect(() => {
@@ -329,6 +383,39 @@ const GraphExplorerView: React.FC = () => {
           }} className="animate-fade-in">
             <span className="pulse-dot" style={{ width: 6, height: 6 }} />
             <span>{actionToast}</span>
+          </div>
+        )}
+
+        {/* Truncation / Pagination Notice */}
+        {truncated && (
+          <div style={{
+            position: 'absolute',
+            top: actionToast ? 58 : 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 250,
+            background: 'var(--bg-surface-elevated)',
+            border: '1px solid rgba(251, 191, 36, 0.35)',
+            borderRadius: 'var(--radius-full)',
+            padding: '5px 12px',
+            fontSize: 11,
+            color: '#fde68a',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            boxShadow: 'var(--glass-shadow-lg)',
+          }}>
+            <span>
+              Showing {graphNodes.length} of {totalNodes} nodes ({graphEdges.length}/{totalEdges} edges)
+            </span>
+            <button
+              onClick={handleLoadMore}
+              disabled={loadingMore}
+              className="btn-ghost"
+              style={{ fontSize: 11, padding: '2px 8px', color: '#38bdf8' }}
+            >
+              {loadingMore ? 'Loading...' : 'Load More'}
+            </button>
           </div>
         )}
 

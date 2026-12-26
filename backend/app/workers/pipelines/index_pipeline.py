@@ -46,6 +46,23 @@ class IndexPipeline:
             FinalizationStage(),
         ]
 
+    async def _is_job_cancelled(self, db_session: Any, job_id: str) -> bool:
+        if db_session is None:
+            return False
+        import uuid
+        from sqlalchemy import select
+        from app.domain.enums import JobStatus
+        from app.domain.models import IndexJob
+
+        try:
+            job_uuid = uuid.UUID(str(job_id))
+            status = (
+                await db_session.execute(select(IndexJob.status).where(IndexJob.id == job_uuid))
+            ).scalar_one_or_none()
+            return status == JobStatus.CANCELLED
+        except Exception:
+            return False
+
     async def execute(
         self,
         job_id: str,
@@ -54,8 +71,19 @@ class IndexPipeline:
         repository_version_id: Optional[str] = None,
         db_session: Any = None,
         neo4j_driver: Any = None,
+        source_url: Optional[str] = None,
+        branch: Optional[str] = None,
     ) -> PipelineContext:
         logger.bind(job_id=job_id).info("Starting IndexPipeline")
+        if await self._is_job_cancelled(db_session, job_id):
+            logger.bind(job_id=job_id).info("Skipping IndexPipeline: job already cancelled")
+            return PipelineContext(
+                job_id=job_id,
+                workspace_path=workspace_path,
+                repository_version_id=repository_version_id,
+                data={"cancelled": True},
+            )
+
         await self.state_machine.transition(
             job_id,
             "IN_PROGRESS",
@@ -72,6 +100,10 @@ class IndexPipeline:
             initial_data["db_session"] = db_session
         if neo4j_driver is not None:
             initial_data["neo4j_driver"] = neo4j_driver
+        if source_url:
+            initial_data["source_url"] = source_url
+        if branch:
+            initial_data["branch"] = branch
 
         context = PipelineContext(
             job_id=job_id,
@@ -83,6 +115,10 @@ class IndexPipeline:
 
         try:
             for i, stage in enumerate(self.stages):
+                if await self._is_job_cancelled(db_session, job_id):
+                    context.data["cancelled"] = True
+                    logger.bind(job_id=job_id, stage=stage.name).info("Stopping IndexPipeline: job cancelled")
+                    return context
                 progress = int(((i + 1) / total_stages) * 100)
                 await self.state_machine.transition(
                     job_id,

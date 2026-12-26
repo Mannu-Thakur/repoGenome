@@ -29,6 +29,11 @@ test('useAppStore persists token/sidebar state and closes mobile sidebar on tab 
   useAppStore.getState().toggleSidebarCollapsed();
   assert.equal(useAppStore.getState().isSidebarCollapsed, !prev);
   assert.equal(storeMap.get('repogenome_sidebar_collapsed'), String(!prev));
+
+  useAppStore.getState().setSelectedGraphNodeId('node-xyz');
+  assert.equal(useAppStore.getState().selectedGraphNodeId, 'node-xyz');
+  useAppStore.getState().setSelectedGraphNodeId('');
+  assert.equal(useAppStore.getState().selectedGraphNodeId, '');
 });
 
 test('useGraphStore clears stale nodes/edges and clones filter arrays immutably', () => {

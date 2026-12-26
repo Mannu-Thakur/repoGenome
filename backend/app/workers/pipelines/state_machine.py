@@ -75,6 +75,8 @@ class JobStateMachine:
             job_repo = IndexJobRepository(session)
             job = await job_repo.get_by_id(job_uuid)
             if job is not None:
+                if job.status == JobStatus.CANCELLED and mapped_status != JobStatus.QUEUED:
+                    return
                 if not resolved_repo_id and getattr(job, "repository_id", None):
                     resolved_repo_id = str(job.repository_id)
                 if mapped_status == JobStatus.COMPLETED:

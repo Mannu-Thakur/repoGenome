@@ -134,3 +134,56 @@ def require_role(*roles: str):
         return current_user
     return role_checker
 
+
+async def get_accessible_org_ids(db: AsyncSession, user: User) -> set[uuid.UUID]:
+    from app.infrastructure.postgres.repositories.organization_repository import OrganizationRepository
+    orgs = await OrganizationRepository(db).list_by_user(user.id)
+    return {org.id for org in orgs}
+
+
+async def ensure_project_access(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    current_user: User | None,
+    allowed_roles: set[str] | None = None,
+) -> None:
+    if current_user is None:
+        return
+    from app.domain.models import Project
+    project = (await db.execute(select(Project).where(Project.id == project_id))).scalars().first()
+    if project is None:
+        raise NotFoundError(f"Project '{project_id}' not found")
+    if current_user.is_superuser:
+        return
+    from app.infrastructure.postgres.repositories.organization_repository import OrganizationRepository
+    role = await OrganizationRepository(db).get_user_role(project.organization_id, current_user.id)
+    if role is None:
+        raise AuthorizationError("Not a member of this project's organization")
+    if allowed_roles is not None:
+        role_val = role.value.lower() if hasattr(role, "value") else str(role).lower()
+        normalized = {r.lower() for r in allowed_roles}
+        if role_val not in normalized:
+            raise AuthorizationError(f"Insufficient role; requires one of: {', '.join(sorted(normalized))}")
+
+
+async def ensure_repository_access(
+    db: AsyncSession,
+    repository_id: uuid.UUID,
+    current_user: User | None,
+    allowed_roles: set[str] | None = None,
+) -> None:
+    """Enforce organization/tenant membership for project-scoped repositories when authenticated."""
+    if current_user is None:
+        return
+    from app.domain.models import Repository
+    repo = (
+        await db.execute(
+            select(Repository).where(Repository.id == repository_id, Repository.deleted_at.is_(None))
+        )
+    ).scalars().first()
+    if repo is None:
+        raise NotFoundError(f"Repository '{repository_id}' not found")
+    if repo.project_id is None or current_user.is_superuser:
+        return
+    await ensure_project_access(db, repo.project_id, current_user, allowed_roles=allowed_roles)
+

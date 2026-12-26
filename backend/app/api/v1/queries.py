@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.ai_service import AIService, FinalResponse, get_ai_service
-from app.core.dependencies import User, require_auth_in_production
+from app.core.dependencies import User, ensure_repository_access, require_auth_in_production
 from app.infrastructure.postgres.session import get_db
 
 logger = structlog.get_logger(__name__)
@@ -26,6 +26,7 @@ async def execute_query(
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
 ) -> FinalResponse:
+    await ensure_repository_access(db, repository_id, current_user)
     try:
         response = await ai_service.process_query(
             request.query,

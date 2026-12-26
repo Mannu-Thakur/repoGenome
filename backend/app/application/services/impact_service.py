@@ -1,12 +1,26 @@
 from collections import defaultdict, deque
+import re
 import uuid
 from typing import Dict, Any, List, Optional
 import structlog
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.domain.models import RepositoryVersion, Symbol, Dependency, FileRecord
+from app.domain.models import Repository, RepositoryVersion, Symbol, Dependency, FileRecord
 
 logger = structlog.get_logger(__name__)
+
+_TEST_PATH_RE = re.compile(
+    r"(?:^|/)(?:__tests__|tests?|spec|specs)/|(?:^|/)test_[^/]+$|(?:_test|_spec|\.test|\.spec)\.[^/]+$",
+    re.IGNORECASE,
+)
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _is_test_file(path: str) -> bool:
+    return bool(_TEST_PATH_RE.search(path.replace("\\", "/")))
 
 
 def _classify_component_type(symbol_type: str, file_path: str) -> str:
@@ -56,7 +70,8 @@ class ImpactService:
         if self.session:
             version_stmt = (
                 select(RepositoryVersion.id)
-                .where(RepositoryVersion.repository_id == repository_id)
+                .join(Repository, RepositoryVersion.repository_id == Repository.id)
+                .where(RepositoryVersion.repository_id == repository_id, Repository.deleted_at.is_(None))
                 .order_by(RepositoryVersion.created_at.desc())
             )
             version_id = (await self.session.execute(version_stmt)).scalars().first()
@@ -75,9 +90,39 @@ class ImpactService:
                 if not seed_symbols:
                     sym_stmt = select(Symbol).where(
                         Symbol.repository_version_id == version_id,
-                        Symbol.name.ilike(f"%{target_name}%"),
+                        or_(
+                            Symbol.qualified_name == target_name,
+                            Symbol.name == target_name,
+                        ),
                     )
                     seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
+
+                if not seed_symbols:
+                    escaped_target = _escape_like(target_name)
+                    sym_stmt = select(Symbol).where(
+                        Symbol.repository_version_id == version_id,
+                        or_(
+                            Symbol.qualified_name.ilike(f"%{escaped_target}%", escape="\\"),
+                            Symbol.name.ilike(f"%{escaped_target}%", escape="\\"),
+                        ),
+                    )
+                    seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
+
+                if not seed_symbols:
+                    # Support clicking file paths (e.g., from RiskAnalysisView or ApiMatrixView)
+                    normalized_target = target_name.replace("\\", "/")
+                    escaped_path = _escape_like(normalized_target)
+                    file_match_stmt = select(FileRecord.id).where(
+                        FileRecord.repository_version_id == version_id,
+                        FileRecord.path.ilike(f"%{escaped_path}%", escape="\\"),
+                    )
+                    matched_file_ids = list((await self.session.execute(file_match_stmt.limit(10))).scalars().all())
+                    if matched_file_ids:
+                        sym_stmt = select(Symbol).where(
+                            Symbol.repository_version_id == version_id,
+                            Symbol.file_id.in_(matched_file_ids),
+                        )
+                        seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
 
                 if seed_symbols:
                     # Load repository version symbols, edges, and file paths for true BFS traversal
@@ -166,16 +211,21 @@ class ImpactService:
                     }
                 )
 
-            # Match real indexed test files referencing affected symbols
-            test_files = [p for p in files_map.values() if "test" in p.lower()]
+            # Match real indexed test files referencing affected symbols (whole token / Test|Spec suffix)
+            test_files = [p for p in files_map.values() if _is_test_file(p)]
             seen_tests = set()
             for comp in affected_components:
                 comp_key = comp["name"].lower()
+                if len(comp_key) < 3:
+                    continue
+                token_re = re.compile(
+                    rf"(?:^|[_\-\./]){re.escape(comp_key)}(?:$|[_\-\./]|(?:tests?|specs?)(?:$|[_\-\./]))"
+                )
                 for tf in test_files:
                     if tf in seen_tests:
                         continue
                     tf_base = tf.rsplit("/", 1)[-1].lower()
-                    if comp_key in tf_base:
+                    if token_re.search(tf_base):
                         seen_tests.add(tf)
                         affected_tests.append(
                             {

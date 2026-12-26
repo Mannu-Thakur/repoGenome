@@ -19,13 +19,21 @@ async def get_driver() -> AsyncDriver:
     if AsyncGraphDatabase is None:
         raise RuntimeError("Neo4j driver library is not installed")
     if _driver is None:
-        _driver = AsyncGraphDatabase.driver(
+        candidate = AsyncGraphDatabase.driver(
             settings.neo4j.uri,
             auth=(settings.neo4j.username, settings.neo4j.password),
             max_connection_pool_size=settings.neo4j.max_connection_pool_size,
             connection_timeout=settings.neo4j.connection_timeout,
         )
-        await _driver.verify_connectivity()
+        try:
+            await candidate.verify_connectivity()
+        except Exception:
+            try:
+                await candidate.close()
+            except Exception:
+                pass
+            raise
+        _driver = candidate
         logger.info('neo4j.connected', uri=settings.neo4j.uri)
     return _driver
 

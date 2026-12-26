@@ -1,14 +1,21 @@
+from typing import Optional
 import uuid
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from app.core.dependencies import User, ensure_repository_access, require_auth_in_production
 from app.infrastructure.postgres.session import get_db
 from app.domain.models import Repository, RepositoryVersion, Symbol, Dependency, FileRecord
 
 router = APIRouter(prefix="/repositories/{repository_id}/graph", tags=["Graph"])
 
 @router.get("/summary")
-async def get_graph_summary(repository_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def get_graph_summary(
+    repository_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
+):
+    await ensure_repository_access(db, repository_id, current_user)
     version_stmt = (
         select(RepositoryVersion.id)
         .join(Repository, RepositoryVersion.repository_id == Repository.id)
@@ -36,7 +43,9 @@ async def get_graph_nodes(
     limit: int = Query(default=1000, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    await ensure_repository_access(db, repository_id, current_user)
     version_stmt = (
         select(RepositoryVersion.id)
         .join(Repository, RepositoryVersion.repository_id == Repository.id)
@@ -63,9 +72,34 @@ async def get_graph_nodes(
         .limit(limit)
     )
     symbols = list((await db.execute(sym_stmt)).scalars().all())
+    symbol_ids = [s.id for s in symbols]
 
-    dep_stmt = select(Dependency).where(Dependency.repository_version_id == version_id).limit(max(2000, limit * 2))
-    deps = list((await db.execute(dep_stmt)).scalars().all())
+    # Query edges scoped to the fetched page of symbols (chunked for SQLite bind limits)
+    deps: list[Dependency] = []
+    seen_dep_ids: set[uuid.UUID] = set()
+    if symbol_ids:
+        chunk_size = 400
+        if len(symbol_ids) <= chunk_size:
+            dep_stmt = select(Dependency).where(
+                Dependency.repository_version_id == version_id,
+                Dependency.source_symbol_id.in_(symbol_ids),
+                Dependency.target_symbol_id.in_(symbol_ids),
+            )
+            deps = list((await db.execute(dep_stmt)).scalars().all())
+        else:
+            for start in range(0, len(symbol_ids), chunk_size):
+                src_chunk = symbol_ids[start : start + chunk_size]
+                for tgt_start in range(0, len(symbol_ids), chunk_size):
+                    tgt_chunk = symbol_ids[tgt_start : tgt_start + chunk_size]
+                    dep_stmt = select(Dependency).where(
+                        Dependency.repository_version_id == version_id,
+                        Dependency.source_symbol_id.in_(src_chunk),
+                        Dependency.target_symbol_id.in_(tgt_chunk),
+                    )
+                    for dep in (await db.execute(dep_stmt)).scalars().all():
+                        if dep.id not in seen_dep_ids:
+                            seen_dep_ids.add(dep.id)
+                            deps.append(dep)
 
     # Map file records for file paths
     file_ids = list(set([s.file_id for s in symbols if s.file_id]))

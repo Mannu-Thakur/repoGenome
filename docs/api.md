@@ -18,21 +18,22 @@ All API routes are mounted under `/api/v1` unless noted otherwise.
 - `GET /api/v1/audit` — Paginated audit event log filtered by organization or user.
 
 ## Repositories, Indexes & Jobs
+Project-scoped repositories enforce organization membership RBAC when authenticated (`owner`/`admin` to delete, `owner`/`admin`/`member` to create/index/cancel, all members to read). Background indexing runs the 16-stage `IndexPipeline` on a fresh `RepositoryVersion` per run.
 - `GET /api/v1/repositories`, `POST /api/v1/repositories`, `POST /api/v1/repositories/upload`
-- `GET /api/v1/repositories/{id}`, `DELETE /api/v1/repositories/{id}`, `GET /api/v1/repositories/{id}/metrics`
+- `GET /api/v1/repositories/{id}`, `DELETE /api/v1/repositories/{id}`, `GET /api/v1/repositories/{id}/metrics` — Metrics counts the latest version and returns `404` when the repository is missing or soft-deleted.
 - `POST /api/v1/repositories/{repository_id}/indexes`, `GET /api/v1/repositories/{repository_id}/indexes`
 - `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel`
 
 ## Graph, Code Intelligence & Architecture Analytics
 - `GET /api/v1/repositories/{repository_id}/graph/summary`
-- `GET /api/v1/repositories/{repository_id}/graph/nodes` — Supports optional `limit` (`1..5000`) and `offset` pagination; returns `nodes`, `edges`, `total_nodes`, `total_edges`, and `truncated`.
+- `GET /api/v1/repositories/{repository_id}/graph/nodes` — Supports optional `limit` (`1..5000`) and `offset` pagination with page-scoped edge loading; returns `nodes`, `edges`, `total_nodes`, `total_edges`, and `truncated`.
 - `GET /api/v1/repositories/{repository_id}/architecture/metrics` — Degree/betweenness centrality, fan-in/fan-out hotspots, modularity communities, and SCC cycle groups.
 - `GET /api/v1/repositories/{repository_id}/architecture/smells` — God classes, high fan-in/fan-out, circular dependencies, dead modules, and unstable modules.
 - `POST /api/v1/repositories/{repository_id}/architecture/layer-check` — Validate dependencies against caller-supplied or default Clean Architecture layer rules.
-- `GET /api/v1/repositories/{repository_id}/symbols`, `GET /api/v1/repositories/{repository_id}/symbols/{symbol_id}`
-- `GET /api/v1/repositories/{repository_id}/dependencies`, `GET /api/v1/repositories/{repository_id}/cycles`
-- `POST /api/v1/repositories/{repository_id}/impact-analysis`
-- `GET /api/v1/repositories/{repository_id}/risks`, `GET /api/v1/repositories/{repository_id}/risks/summary`
+- `GET /api/v1/repositories/{repository_id}/symbols`, `GET /api/v1/repositories/{repository_id}/symbols/{symbol_id}` — Enforces repository scoping, escapes search wildcards, and returns file path, line range, complexity, and signature.
+- `GET /api/v1/repositories/{repository_id}/dependencies`, `GET /api/v1/repositories/{repository_id}/cycles` — Enriches API endpoints with persisted `DatabaseEntity` references and bounds cycle search (`length_bound=8`).
+- `POST /api/v1/repositories/{repository_id}/impact-analysis` — Accepts validated `target`/`symbol` (UUID, qualified name, symbol name, or file path) and `depth` (`1..6`).
+- `GET /api/v1/repositories/{repository_id}/risks`, `GET /api/v1/repositories/{repository_id}/risks/summary` — Supports `severity`, `finding_type`, `limit` (`1..200`), and `offset` pagination; summary computes a severity-weighted score (`0..100`).
 - `GET /api/v1/repositories/{repository_id}/git/commits`, `GET /api/v1/repositories/{repository_id}/git/hotspots`
 
 ## AI Query & Chat
@@ -50,6 +51,6 @@ All API routes are mounted under `/api/v1` unless noted otherwise.
 - `GET /api/v1/chat/sessions/{session_id}/messages` — Retrieves persisted message history for a session.
 
 ## Webhooks & Real-Time WebSockets
-- `POST /api/v1/webhooks/github` — HMAC-verified GitHub webhook handler.
+- `POST /api/v1/webhooks/github` — HMAC-verified GitHub webhook handler with `X-GitHub-Delivery` replay deduplication.
 - `WS /api/v1/ws/live` — Global live event stream (JWT required in production).
 - `WS /api/v1/ws/repositories/{repository_id}` — Repository-scoped live `job_progress` stream backed by in-process fan-out and Redis Pub/Sub.

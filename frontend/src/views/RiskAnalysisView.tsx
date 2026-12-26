@@ -4,11 +4,14 @@ import StatCard from '../components/common/StatCard';
 import ChurnComplexityChart from '../components/risks/ChurnComplexityChart';
 import RiskHotspotCard from '../components/risks/RiskHotspotCard';
 import useAppStore from '../store/useAppStore';
-import { getRisks } from '../api/risks';
+import { getRisks, getRiskSummary } from '../api/risks';
 import { getCycles } from '../api/graph';
 import { getHotspots, GitHotspotItem } from '../api/git';
 import { listRepositories } from '../api/repos';
-import { AlertOctagon, RefreshCw, Flame, Download, GitCommit, AlertCircle } from 'lucide-react';
+import { escapeCsvCell } from '../utils/csv';
+import { AlertOctagon, RefreshCw, Flame, Download, GitCommit, AlertCircle, ShieldAlert } from 'lucide-react';
+
+const PAGE_SIZE = 50;
 
 interface DependencyCycle {
   nodes: string[];
@@ -24,9 +27,12 @@ const RiskAnalysisView: React.FC = () => {
 
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
   const [selectedType, setSelectedType] = useState<string>('ALL');
+  const [page, setPage] = useState<number>(0);
   const [risks, setRisks] = useState<any[]>([]);
   const [cycles, setCycles] = useState<DependencyCycle[]>([]);
   const [hotspots, setHotspots] = useState<GitHotspotItem[]>([]);
+  const [riskScore, setRiskScore] = useState<number>(0);
+  const [totalFindingsNum, setTotalFindingsNum] = useState<number>(0);
   const [totalFindings, setTotalFindings] = useState<string>('0');
   const [godClassesCount, setGodClassesCount] = useState<string>('0');
   const [cyclesCount, setCyclesCount] = useState<string>('0');
@@ -39,16 +45,15 @@ const RiskAnalysisView: React.FC = () => {
     const csvLines = [headers.join(',')];
 
     risks.forEach((r) => {
-      const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
       csvLines.push(
         [
-          escapeCsv(r.title),
-          escapeCsv(r.severity),
-          escapeCsv(r.type),
-          escapeCsv(r.score ?? 0),
-          escapeCsv(r.target),
-          escapeCsv(r.explanation),
-          escapeCsv((r.recommendations || []).join('; '))
+          escapeCsvCell(r.title),
+          escapeCsvCell(r.severity),
+          escapeCsvCell(r.type),
+          escapeCsvCell(r.score ?? 0),
+          escapeCsvCell(r.target),
+          escapeCsvCell(r.explanation),
+          escapeCsvCell((r.recommendations || []).join('; '))
         ].join(',')
       );
     });
@@ -79,16 +84,29 @@ const RiskAnalysisView: React.FC = () => {
   }, [activeRepository, setActiveRepository, setRepositories]);
 
   useEffect(() => {
+    setPage(0);
+  }, [activeRepository?.id]);
+
+  useEffect(() => {
     let isMounted = true;
     if (!activeRepository?.id) return;
 
     setErrorMsg(null);
+    const normalizedType =
+      selectedType !== 'ALL' ? selectedType.trim().toLowerCase().replace(/\s+/g, '_') : undefined;
+
     Promise.all([
-      getRisks(activeRepository.id),
+      getRisks(activeRepository.id, {
+        severity: selectedSeverity !== 'ALL' ? selectedSeverity : undefined,
+        finding_type: normalizedType,
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
+      }),
+      getRiskSummary(activeRepository.id).catch(() => null),
       getCycles(activeRepository.id).catch(() => []),
       getHotspots(activeRepository.id).catch(() => [])
     ])
-      .then(([riskData, cycleData, hotspotData]: any[]) => {
+      .then(([riskData, summaryData, cycleData, hotspotData]: any[]) => {
         if (!isMounted) return;
 
         const mapped = Array.isArray(riskData)
@@ -99,6 +117,8 @@ const RiskAnalysisView: React.FC = () => {
               type: r.type || r.finding_type || 'Architectural Risk',
               score: typeof r.score === 'number' ? r.score : 0,
               target: r.target || r.target_name || 'src/',
+              target_name: r.target_name ?? null,
+              graph_node_id: r.graph_node_id ?? null,
               explanation: r.explanation || r.description || '',
               evidence: r.evidence || {},
               recommendations: Array.isArray(r.recommendations)
@@ -113,11 +133,21 @@ const RiskAnalysisView: React.FC = () => {
         setRisks(mapped);
         setCycles(safeCycles);
         setHotspots(safeHotspots);
-        setTotalFindings(String(mapped.length));
-        setRiskCount(mapped.length);
 
-        const criticals = mapped.filter((m) => m.severity === 'CRITICAL').length;
-        const highs = mapped.filter((m) => m.severity === 'HIGH').length;
+        const summaryTotal = typeof summaryData?.total_findings === 'number' ? summaryData.total_findings : mapped.length;
+        const sevMap: Record<string, number> = summaryData?.findings_by_severity || {};
+        const criticals = summaryData
+          ? (sevMap.critical ?? sevMap.CRITICAL ?? 0)
+          : mapped.filter((m) => m.severity === 'CRITICAL').length;
+        const highs = summaryData
+          ? (sevMap.high ?? sevMap.HIGH ?? 0)
+          : mapped.filter((m) => m.severity === 'HIGH').length;
+        const weightedScore = typeof summaryData?.risk_score === 'number' ? summaryData.risk_score : 0;
+
+        setRiskScore(weightedScore);
+        setTotalFindingsNum(summaryTotal);
+        setTotalFindings(String(summaryTotal));
+        setRiskCount(summaryTotal);
         setSubtitle(`${criticals} Critical, ${highs} High`);
 
         const godCount = mapped.filter(
@@ -137,26 +167,16 @@ const RiskAnalysisView: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [activeRepository?.id, setRiskCount]);
+  }, [activeRepository?.id, selectedSeverity, selectedType, page, setRiskCount]);
 
-  const filteredRisks = risks.filter((r) => {
-    const normSeverity = (r.severity || '').toLowerCase().replace(/_/g, ' ');
-    const normSelSeverity = (selectedSeverity || '').toLowerCase().replace(/_/g, ' ');
-    const matchesSeverity = selectedSeverity === 'ALL' || normSeverity === normSelSeverity;
-
-    const normType = (r.type || '').toLowerCase().replace(/_/g, ' ');
-    const normSelType = (selectedType || '').toLowerCase().replace(/_/g, ' ');
-    const matchesType = selectedType === 'ALL' || normType === normSelType || normType.includes(normSelType);
-
-    return matchesSeverity && matchesType;
-  });
+  const filteredRisks = risks;
 
   const chartData = risks.map((r) => {
     const targetLower = String(r.target || '').toLowerCase();
     const matchedHotspot = hotspots.find((h) => h.file_path.toLowerCase().endsWith(targetLower) || targetLower.endsWith(h.file_path.toLowerCase()));
     return {
       path: r.target || r.title || 'Unknown Component',
-      churn: matchedHotspot ? matchedHotspot.commit_count : Math.round((r.evidence?.lines || r.score || 20) * 0.25),
+      churn: matchedHotspot ? matchedHotspot.commit_count : 0,
       complexity: Math.round(r.score || r.evidence?.lines || 0)
     };
   });
@@ -193,15 +213,28 @@ const RiskAnalysisView: React.FC = () => {
       <div className="glass-card" style={{ padding: 16, position: 'relative', zIndex: 50 }}>
         <RiskFilterBar
           selectedSeverity={selectedSeverity as any}
-          onSeverityChange={(sev) => setSelectedSeverity(sev)}
+          onSeverityChange={(sev) => {
+            setSelectedSeverity(sev);
+            setPage(0);
+          }}
           selectedType={selectedType}
-          onTypeChange={(t) => setSelectedType(t)}
+          onTypeChange={(t) => {
+            setSelectedType(t);
+            setPage(0);
+          }}
         />
       </div>
 
       <div className="responsive-grid-12">
         {/* Left Stats Column */}
         <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <StatCard
+            title="Weighted Risk Score"
+            value={`${riskScore}/100`}
+            subtitle="Severity-weighted composite"
+            icon={ShieldAlert}
+            accentColor={riskScore >= 60 ? 'red' : riskScore >= 30 ? 'yellow' : 'indigo'}
+          />
           <StatCard
             title="Total Findings"
             value={totalFindings}
@@ -211,6 +244,7 @@ const RiskAnalysisView: React.FC = () => {
             onClick={() => {
               setSelectedSeverity('ALL');
               setSelectedType('ALL');
+              setPage(0);
             }}
           />
           <StatCard
@@ -219,7 +253,10 @@ const RiskAnalysisView: React.FC = () => {
             subtitle="Avg lines > 200"
             icon={Flame}
             accentColor="yellow"
-            onClick={() => setSelectedType('God Class')}
+            onClick={() => {
+              setSelectedType('God Class');
+              setPage(0);
+            }}
           />
           <StatCard
             title="Circular Dependencies"
@@ -227,7 +264,10 @@ const RiskAnalysisView: React.FC = () => {
             subtitle="Graph cycles detected"
             icon={RefreshCw}
             accentColor="indigo"
-            onClick={() => setSelectedType('Circular Dependency')}
+            onClick={() => {
+              setSelectedType('Circular Dependency');
+              setPage(0);
+            }}
           />
         </div>
 
@@ -328,6 +368,29 @@ const RiskAnalysisView: React.FC = () => {
             {filteredRisks.map((risk) => (
               <RiskHotspotCard key={risk.id} risk={risk} />
             ))}
+          </div>
+        )}
+        {(page > 0 || risks.length === PAGE_SIZE || totalFindingsNum > (page + 1) * PAGE_SIZE) && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 18 }}>
+            <button
+              className="btn-ghost"
+              disabled={page === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              style={{ fontSize: 12, padding: '6px 14px', opacity: page === 0 ? 0.5 : 1 }}
+            >
+              Previous
+            </button>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Page {page + 1} · Showing {filteredRisks.length} finding(s)
+            </span>
+            <button
+              className="btn-ghost"
+              disabled={risks.length < PAGE_SIZE}
+              onClick={() => setPage((p) => p + 1)}
+              style={{ fontSize: 12, padding: '6px 14px', opacity: risks.length < PAGE_SIZE ? 0.5 : 1 }}
+            >
+              Next
+            </button>
           </div>
         )}
       </div>

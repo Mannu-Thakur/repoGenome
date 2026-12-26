@@ -9,11 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.repository_service import RepositoryService
 from app.core.config import settings
+from app.core.dependencies import (
+    User,
+    ensure_project_access,
+    ensure_repository_access,
+    get_accessible_org_ids,
+    require_auth_in_production,
+)
 from app.core.exceptions import ArchiveSecurityError
 from app.infrastructure.postgres.session import get_db
 from app.schemas.repository import RepositoryCreate, RepositoryResponse
 
 router = APIRouter(prefix="/repositories", tags=["Repositories"])
+_WRITE_ROLES = {"owner", "admin", "member"}
+_DELETE_ROLES = {"owner", "admin"}
 
 
 def get_repo_service(db: AsyncSession = Depends(get_db)) -> RepositoryService:
@@ -24,7 +33,11 @@ def get_repo_service(db: AsyncSession = Depends(get_db)) -> RepositoryService:
 async def create_repository(
     repo_in: RepositoryCreate,
     service: RepositoryService = Depends(get_repo_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    if repo_in.project_id is not None:
+        await ensure_project_access(db, repo_in.project_id, current_user, allowed_roles=_WRITE_ROLES)
     return await service.create_repository(repo_in)
 
 
@@ -80,15 +93,23 @@ async def upload_repository_archive(
 @router.get("", response_model=List[RepositoryResponse])
 async def list_repositories(
     service: RepositoryService = Depends(get_repo_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
-    return await service.list_repositories()
+    allowed_org_ids = None
+    if current_user is not None and not current_user.is_superuser:
+        allowed_org_ids = await get_accessible_org_ids(db, current_user)
+    return await service.list_repositories(allowed_org_ids=allowed_org_ids)
 
 
 @router.get("/{id}", response_model=RepositoryResponse)
 async def get_repository(
     id: uuid.UUID,
     service: RepositoryService = Depends(get_repo_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    await ensure_repository_access(db, id, current_user)
     repo = await service.get_repository(id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
@@ -100,7 +121,10 @@ async def get_repository(
 async def delete_repository(
     id: uuid.UUID,
     service: RepositoryService = Depends(get_repo_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    await ensure_repository_access(db, id, current_user, allowed_roles=_DELETE_ROLES)
     success = await service.soft_delete_repository(id)
     if not success:
         raise HTTPException(status_code=404, detail="Repository not found")
@@ -111,5 +135,11 @@ async def delete_repository(
 async def get_repository_metrics(
     id: uuid.UUID,
     service: RepositoryService = Depends(get_repo_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    await ensure_repository_access(db, id, current_user)
+    repo = await service.get_repository(id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repository not found")
     return await service.get_repository_metrics(id)

@@ -158,28 +158,43 @@ const CodeIntelView: React.FC = () => {
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>Qualified Name</th>
+                  <th>Location</th>
                   <th>Type</th>
+                  <th>Complexity</th>
                   <th style={{ textAlign: 'right' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {symbols.length === 0 ? (
                   <tr>
-                    <td colSpan={4} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <td colSpan={5} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
                       {symbolsLoading ? 'Searching indexed AST symbols...' : 'No matching symbols found.'}
                     </td>
                   </tr>
                 ) : (
                   symbols.map((sym) => (
                     <tr key={sym.id}>
-                      <td style={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600, color: 'var(--text-primary)' }}>{sym.name}</td>
-                      <td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: 'var(--text-secondary)' }}>{sym.qualified_name}</td>
+                      <td style={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <div>{sym.name}</div>
+                        {sym.signature && (
+                          <div style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-muted)', marginTop: 2, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={sym.signature}>
+                            {sym.signature}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: 'var(--text-secondary)' }}>
+                        {sym.file_path
+                          ? `${sym.file_path}${sym.start_line ? `:${sym.start_line}${sym.end_line && sym.end_line !== sym.start_line ? `-${sym.end_line}` : ''}` : ''}`
+                          : sym.qualified_name}
+                      </td>
                       <td><span className="badge badge-info">{sym.symbol_type}</span></td>
+                      <td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: (sym.complexity ?? 0) >= 10 ? '#fbbf24' : 'var(--text-secondary)' }}>
+                        {typeof sym.complexity === 'number' ? sym.complexity : '—'}
+                      </td>
                       <td style={{ textAlign: 'right' }}>
                         <button
                           className="neo-btn"
-                          onClick={() => handleAnalyzeSymbol(sym.name)}
+                          onClick={() => handleAnalyzeSymbol(sym.qualified_name || sym.name)}
                           style={{ color: '#38bdf8', fontSize: 12, padding: '4px 10px' }}
                         >
                           <Play style={{ width: 11, height: 11 }} />

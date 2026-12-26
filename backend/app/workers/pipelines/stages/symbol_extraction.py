@@ -75,6 +75,7 @@ class SymbolExtractionStage(BasePipelineStage):
                 end_col = loc.end_point[1] if loc else 0
                 sym_id = uuid.uuid4()
 
+                sym_signature = getattr(sym, "signature", None)
                 sym_entry = {
                     "id": sym_id,
                     "name": sym.name,
@@ -87,6 +88,7 @@ class SymbolExtractionStage(BasePipelineStage):
                     "start_column": start_col,
                     "end_column": end_col,
                     "complexity": max(1, end_line - start_line),
+                    "signature": str(sym_signature)[:2000] if sym_signature else None,
                     "content_hash": content_hash,
                 }
                 extracted_symbols.append(sym_entry)
@@ -112,6 +114,7 @@ class SymbolExtractionStage(BasePipelineStage):
                             start_column=start_col,
                             end_column=end_col,
                             complexity=sym_entry["complexity"],
+                            signature=sym_entry["signature"],
                             content_hash=content_hash,
                         )
                     )

@@ -1,34 +1,22 @@
-export enum RiskLevel {
-  LOW = 'LOW',
-  MEDIUM = 'MEDIUM',
-  HIGH = 'HIGH',
-  CRITICAL = 'CRITICAL'
-}
-
-export enum FindingType {
-  SECURITY = 'SECURITY',
-  MAINTAINABILITY = 'MAINTAINABILITY',
-  RELIABILITY = 'RELIABILITY',
-  PERFORMANCE = 'PERFORMANCE'
-}
+export type RiskSeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
 export interface RiskFinding {
   id: string;
-  type: FindingType;
-  level: RiskLevel;
   title: string;
-  description: string;
-  location: {
-    file: string;
-    line?: number;
-    symbol?: string;
-  };
-  recommendation: string;
+  severity: RiskSeverityLevel | string;
+  type: string;
+  score: number;
+  target: string;
+  target_name?: string | null;
+  graph_node_id?: string | null;
+  explanation: string;
+  evidence?: Record<string, any>;
+  recommendations: string[];
 }
 
 export interface RiskSummary {
-  totalCount: number;
-  byLevel: Record<RiskLevel, number>;
-  byType: Record<FindingType, number>;
-  score: number;
+  risk_score: number;
+  total_findings: number;
+  findings_by_severity: Record<string, number>;
 }
+

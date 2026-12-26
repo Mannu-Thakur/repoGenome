@@ -15,6 +15,7 @@ interface AppState {
   themeMode: ThemeMode;
   riskCount: number;
   selectedImpactTarget: string;
+  selectedGraphNodeId: string;
   wsConnected: boolean;
   setActiveRepository: (repo: Repository | null) => void;
   setActiveJob: (job: IndexJob | null) => void;
@@ -28,6 +29,7 @@ interface AppState {
   setThemeMode: (mode: ThemeMode) => void;
   setRiskCount: (count: number) => void;
   setSelectedImpactTarget: (target: string) => void;
+  setSelectedGraphNodeId: (nodeId: string) => void;
   setWsConnected: (connected: boolean) => void;
 }
 
@@ -73,6 +75,7 @@ export const useAppStore = create<AppState>((set) => ({
   themeMode: initialTheme,
   riskCount: 0,
   selectedImpactTarget: '',
+  selectedGraphNodeId: '',
   wsConnected: false,
   
   setActiveRepository: (repo) => set({ activeRepository: repo }),
@@ -98,6 +101,7 @@ export const useAppStore = create<AppState>((set) => ({
   },
   setRiskCount: (count) => set({ riskCount: count }),
   setSelectedImpactTarget: (target) => set({ selectedImpactTarget: target }),
+  setSelectedGraphNodeId: (nodeId) => set({ selectedGraphNodeId: nodeId }),
   setWsConnected: (connected) => set({ wsConnected: connected })
 }));
 

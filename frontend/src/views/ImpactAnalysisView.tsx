@@ -5,6 +5,7 @@ import TestImpactList from '../components/impact/TestImpactList';
 import useAppStore from '../store/useAppStore';
 import { runImpactAnalysis } from '../api/impact';
 import { listRepositories } from '../api/repos';
+import { escapeCsvCell } from '../utils/csv';
 import { ImpactResult } from '../types/impact';
 import { Activity, Layers, Sliders, TestTube2, ShieldAlert, ShieldCheck, Download } from 'lucide-react';
 
@@ -21,8 +22,6 @@ const ImpactAnalysisView: React.FC = () => {
   const [targetSymbol, setTargetSymbol] = useState<string>('');
   const [depthHops, setDepthHops] = useState<number>(3);
 
-  const escapeCsv = (val: any) => `"${(String(val ?? '')).replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`;
-
   const handleExportCSV = () => {
     if (affectedComponents.length === 0 && affectedTests.length === 0) return;
     const headers = ['Category', 'Name/ID', 'Type/Severity', 'Depth Hops', 'FilePath / Description'];
@@ -30,21 +29,21 @@ const ImpactAnalysisView: React.FC = () => {
 
     affectedComponents.forEach((comp: any) => {
       csvLines.push([
-        escapeCsv('Affected Component'),
-        escapeCsv(comp.name || comp.id),
-        escapeCsv(comp.type || 'Symbol'),
-        escapeCsv(String(comp.depth ?? 1)),
-        escapeCsv(comp.filePath || comp.path || '')
+        escapeCsvCell('Affected Component'),
+        escapeCsvCell(comp.name || comp.id),
+        escapeCsvCell(comp.type || 'Symbol'),
+        escapeCsvCell(String(comp.depth ?? 1)),
+        escapeCsvCell(comp.filePath || comp.path || '')
       ].join(','));
     });
 
     affectedTests.forEach((t: any) => {
       csvLines.push([
-        escapeCsv('Affected Test'),
-        escapeCsv(t.testName || t.test_name || t.name || t.id),
-        escapeCsv(t.status || t.severity || t.reason || 'TEST'),
-        escapeCsv(String(t.depth ?? 1)),
-        escapeCsv(t.testPath || t.test_path || t.file || t.test_file || '')
+        escapeCsvCell('Affected Test'),
+        escapeCsvCell(t.testName || t.test_name || t.name || t.id),
+        escapeCsvCell(t.status || t.severity || t.reason || 'TEST'),
+        escapeCsvCell(String(t.depth ?? 1)),
+        escapeCsvCell(t.testPath || t.test_path || t.file || t.test_file || '')
       ].join(','));
     });
 
@@ -237,7 +236,7 @@ const ImpactAnalysisView: React.FC = () => {
             </div>
           </div>
           <span className="prize-badge">
-            Pytest Suite
+            Test Suite
           </span>
         </div>
       </div>

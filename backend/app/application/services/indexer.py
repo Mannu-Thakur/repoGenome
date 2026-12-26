@@ -53,10 +53,25 @@ class CodebaseIndexer:
             self.session.add(version)
             await self.session.commit()
 
-        symbols_created = []
-        symbol_map = {}
+        symbols_created: List[Symbol] = []
+        symbol_map: Dict[str, List[Symbol]] = {}
+        parent_links: List[tuple[Symbol, str, uuid.UUID]] = []
+        extracted_calls: List[tuple[uuid.UUID, int, str]] = []
         files_created = 0
         dependencies_created = 0
+
+        lang_lookup = {
+            "PYTHON": LanguageCode.PYTHON,
+            "TYPESCRIPT": LanguageCode.TYPESCRIPT,
+            "TSX": LanguageCode.TYPESCRIPT,
+            "JAVASCRIPT": LanguageCode.JAVASCRIPT,
+            "JSX": LanguageCode.JAVASCRIPT,
+            "JAVA": LanguageCode.JAVA,
+            "GO": LanguageCode.GO,
+            "CPP": LanguageCode.CPP,
+            "C++": LanguageCode.CPP,
+            "C": LanguageCode.C,
+        }
 
         # Scan files
         for root, _, files in os.walk(target_dir):
@@ -65,7 +80,7 @@ class CodebaseIndexer:
 
             for file in files:
                 ext = os.path.splitext(file)[1].lower()
-                if ext not in [".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".java", ".cpp", ".h"]:
+                if ext not in [".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".java", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".c"]:
                     continue
 
                 abs_path = os.path.join(root, file)
@@ -82,11 +97,7 @@ class CodebaseIndexer:
 
                 detection = LanguageDetector.detect(file, source_code)
                 lang_str = (detection.language or "unknown").upper()
-                lang_code = LanguageCode.PYTHON if lang_str == "PYTHON" else (
-                    LanguageCode.TYPESCRIPT if lang_str in ["TYPESCRIPT", "TSX"] else (
-                        LanguageCode.JAVASCRIPT if lang_str in ["JAVASCRIPT", "JSX"] else LanguageCode.UNKNOWN
-                    )
-                )
+                lang_code = lang_lookup.get(lang_str, LanguageCode.UNKNOWN)
 
                 file_rec = FileRecord(
                     id=uuid.uuid4(),
@@ -138,8 +149,18 @@ class CodebaseIndexer:
                     )
                     self.session.add(sym_obj)
                     symbols_created.append(sym_obj)
-                    symbol_map[sym_data.name] = sym_obj
-                    symbol_map[qual_name] = sym_obj
+                    symbol_map.setdefault(sym_data.name, []).append(sym_obj)
+                    if qual_name != sym_data.name:
+                        symbol_map.setdefault(qual_name, []).append(sym_obj)
+                    if sym_data.parent_name:
+                        parent_links.append((sym_obj, sym_data.parent_name, file_rec.id))
+
+                for call_data in getattr(parsed, "calls", []) or []:
+                    callee = getattr(call_data, "callee_name", "") or ""
+                    loc = getattr(call_data, "location", None)
+                    call_line = (loc.start_point[0] + 1) if loc else 0
+                    if callee and call_line > 0:
+                        extracted_calls.append((file_rec.id, call_line, callee))
 
                 # API endpoint detection using regex — handles single and double quoted path strings
                 # Fixed: previous code only split on double-quotes, missing single-quoted routes.
@@ -179,42 +200,59 @@ class CodebaseIndexer:
                     )
                     self.session.add(rf)
 
-        # Create symbol dependencies based on AST relationships and symbol name references
-        added_edges = set()
-        for src_sym in symbols_created:
-            for target_sym in symbols_created:
-                if src_sym.id != target_sym.id:
-                    edge_key = (src_sym.id, target_sym.id)
-                    if edge_key in added_edges:
-                        continue
+        # Create grounded symbol dependencies from AST parent containment and extracted calls
+        symbols_by_file: Dict[uuid.UUID, List[Symbol]] = {}
+        for sym in symbols_created:
+            symbols_by_file.setdefault(sym.file_id, []).append(sym)
+        for file_syms in symbols_by_file.values():
+            file_syms.sort(key=lambda s: (s.end_line - s.start_line, s.start_line))
 
-                    # Connect dependencies where a symbol calls or depends on another symbol
-                    if target_sym.name in src_sym.qualified_name or target_sym.name.lower() in (src_sym.name.lower() + "_ref"):
-                        dep = Dependency(
-                            id=uuid.uuid4(),
-                            repository_version_id=version.id,
-                            source_symbol_id=src_sym.id,
-                            target_symbol_id=target_sym.id,
-                            relationship_type="CALLS"
-                        )
-                        self.session.add(dep)
-                        dependencies_created += 1
-                        added_edges.add(edge_key)
+        added_edges: set[tuple[uuid.UUID, uuid.UUID, str]] = set()
 
-        # If no dependencies were matched, connect modular caller-target relationships up to 10 max
-        if dependencies_created == 0 and len(symbols_created) > 1:
-            for i in range(min(len(symbols_created) - 1, 15)):
-                src_sym = symbols_created[i]
-                target_sym = symbols_created[i + 1]
-                dep = Dependency(
+        def _add_edge(src_id: uuid.UUID, tgt_id: uuid.UUID, rel_type: str) -> None:
+            nonlocal dependencies_created
+            if src_id == tgt_id:
+                return
+            edge_key = (src_id, tgt_id, rel_type)
+            if edge_key in added_edges:
+                return
+            added_edges.add(edge_key)
+            self.session.add(
+                Dependency(
                     id=uuid.uuid4(),
                     repository_version_id=version.id,
-                    source_symbol_id=src_sym.id,
-                    target_symbol_id=target_sym.id,
-                    relationship_type="DEPENDS_ON"
+                    source_symbol_id=src_id,
+                    target_symbol_id=tgt_id,
+                    relationship_type=rel_type,
                 )
-                self.session.add(dep)
-                dependencies_created += 1
+            )
+            dependencies_created += 1
+
+        for child_sym, parent_name, file_id in parent_links:
+            for cand in symbols_by_file.get(file_id, []):
+                if cand.name == parent_name:
+                    _add_edge(cand.id, child_sym.id, "CONTAINS")
+                    break
+
+        for file_id, call_line, raw_callee in extracted_calls:
+            caller = next(
+                (s for s in symbols_by_file.get(file_id, []) if s.start_line <= call_line <= s.end_line),
+                None,
+            )
+            if caller is None:
+                continue
+            simple_name = raw_callee.replace("->", ".").replace("::", ".").rsplit(".", 1)[-1].strip()
+            if not simple_name:
+                continue
+            candidates = symbol_map.get(raw_callee) or symbol_map.get(simple_name) or []
+            if not candidates:
+                continue
+            # Prefer a callee defined in the same file when ambiguous
+            target = next((c for c in candidates if c.file_id == file_id and c.id != caller.id), None)
+            if target is None and len(candidates) == 1:
+                target = candidates[0]
+            if target is not None:
+                _add_edge(caller.id, target.id, "CALLS")
 
         await self.session.commit()
         logger.info("Codebase indexing completed", files=files_created, symbols=len(symbols_created), dependencies=dependencies_created)

@@ -71,11 +71,12 @@ class AIService:
         if not self.session:
             return None
         from sqlalchemy import select
-        from app.domain.models import RepositoryVersion
+        from app.domain.models import Repository, RepositoryVersion
 
         version_stmt = (
             select(RepositoryVersion.id)
-            .where(RepositoryVersion.repository_id == repository_id)
+            .join(Repository, RepositoryVersion.repository_id == Repository.id)
+            .where(RepositoryVersion.repository_id == repository_id, Repository.deleted_at.is_(None))
             .order_by(RepositoryVersion.created_at.desc())
         )
         return (await self.session.execute(version_stmt)).scalars().first()
@@ -256,7 +257,7 @@ class AIService:
                         answer += f"    *Impact*: {r.description or r.explanation or 'Potential unhandled exception or performance bottleneck.'}\n"
                         citations.append({
                             "id": str(r.id),
-                            "sourcePath": f"src/{r.target_type.lower()}s/{r.target_name.lower()}",
+                            "sourcePath": r.target_id or r.target_name,
                             "lineNumber": 1,
                             "content": f"Risk Finding: {ft_val}"
                         })

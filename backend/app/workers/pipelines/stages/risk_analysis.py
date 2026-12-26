@@ -5,6 +5,7 @@ from app.analysis.architecture.smell_detector import SmellDetector
 from app.analysis.risk.calculator import RiskCalculator
 from app.analysis.risk.policy import RiskPolicy
 from app.analysis.risk.rules import RiskRuleEngine
+from app.application.services.impact_service import _is_test_file
 from app.domain.enums import FindingType, RiskLevel
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
 
@@ -41,11 +42,15 @@ class RiskAnalysisStage(BasePipelineStage):
         calculator = RiskCalculator(RiskPolicy(), RiskRuleEngine())
         fan_in = algos.compute_fan_in() if graph.number_of_nodes() > 0 else {}
         fan_out = algos.compute_fan_out() if graph.number_of_nodes() > 0 else {}
-        centrality = algos.compute_betweenness_centrality() if graph.number_of_nodes() > 1 else {}
+        centrality = (
+            algos.compute_betweenness_centrality()
+            if 1 < graph.number_of_nodes() <= 250
+            else {}
+        )
 
         sym_by_id = {str(s["id"]): s for s in symbols}
-        all_files = [str(p).lower() for p in (context.data.get("files") or [])]
-        test_files = [p for p in all_files if "test" in p or "spec" in p]
+        all_files = [str(p) for p in (context.data.get("files") or [])]
+        test_files = [p.lower() for p in all_files if _is_test_file(p)]
 
         findings: list[dict] = []
         for smell in smells:

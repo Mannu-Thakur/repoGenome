@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play } from 'lucide-react';
+import { GitGraph, Play } from 'lucide-react';
 import useAppStore from '../../store/useAppStore';
 
 export type RiskSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -10,6 +10,8 @@ export interface RiskHotspot {
   severity: RiskSeverity;
   type: string; // e.g. "God class", "Circular dependency", "Layer violation", "High churn"
   target: string;
+  target_name?: string | null;
+  graph_node_id?: string | null;
   explanation: string;
   evidence: any;
   recommendations: string[];
@@ -36,13 +38,20 @@ const SeverityBadge = ({ severity }: { severity: RiskSeverity }) => {
 export const RiskHotspotCard: React.FC<RiskHotspotCardProps> = ({ risk }) => {
   const [showEvidence, setShowEvidence] = useState(false);
   const setSelectedImpactTarget = useAppStore((state) => state.setSelectedImpactTarget);
+  const setSelectedGraphNodeId = useAppStore((state) => state.setSelectedGraphNodeId);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
 
   const cardClass = risk.severity === 'CRITICAL' ? 'glass-card-elevated' : 'glass-card';
 
   const handleAnalyzeTarget = () => {
-    setSelectedImpactTarget(risk.target);
+    setSelectedImpactTarget(risk.target_name || risk.target);
     setActiveTab('impact-analysis');
+  };
+
+  const handleViewInGraph = () => {
+    if (!risk.graph_node_id) return;
+    setSelectedGraphNodeId(risk.graph_node_id);
+    setActiveTab('graph-explorer');
   };
 
   return (
@@ -96,14 +105,26 @@ export const RiskHotspotCard: React.FC<RiskHotspotCardProps> = ({ risk }) => {
               {showEvidence ? 'Hide Evidence' : 'Show Evidence'}
             </button>
 
-            <button
-              onClick={handleAnalyzeTarget}
-              className="btn-ghost"
-              style={{ fontSize: 11, padding: '4px 10px', gap: 4 }}
-            >
-              <Play style={{ width: 12, height: 12, color: 'var(--accent-hover)' }} />
-              <span>Analyze Blast</span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {risk.graph_node_id && (
+                <button
+                  onClick={handleViewInGraph}
+                  className="btn-ghost"
+                  style={{ fontSize: 11, padding: '4px 10px', gap: 4 }}
+                >
+                  <GitGraph style={{ width: 12, height: 12, color: '#c084fc' }} />
+                  <span>View in Graph</span>
+                </button>
+              )}
+              <button
+                onClick={handleAnalyzeTarget}
+                className="btn-ghost"
+                style={{ fontSize: 11, padding: '4px 10px', gap: 4 }}
+              >
+                <Play style={{ width: 12, height: 12, color: 'var(--accent-hover)' }} />
+                <span>Analyze Blast</span>
+              </button>
+            </div>
           </div>
           
           {showEvidence && (

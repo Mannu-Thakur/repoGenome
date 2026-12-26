@@ -1,6 +1,8 @@
+from typing import Optional
 import uuid
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.dependencies import User, ensure_repository_access, require_auth_in_production
 from app.infrastructure.postgres.session import get_db
 from app.application.services.dependency_service import DependencyService
 
@@ -12,13 +14,19 @@ def get_dep_service(db: AsyncSession = Depends(get_db)) -> DependencyService:
 @router.get("/dependencies")
 async def get_dependencies(
     repository_id: uuid.UUID,
-    service: DependencyService = Depends(get_dep_service)
+    service: DependencyService = Depends(get_dep_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    await ensure_repository_access(db, repository_id, current_user)
     return await service.get_dependencies(repository_id)
 
 @router.get("/cycles")
 async def get_cycles(
     repository_id: uuid.UUID,
-    service: DependencyService = Depends(get_dep_service)
+    service: DependencyService = Depends(get_dep_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    await ensure_repository_access(db, repository_id, current_user)
     return await service.get_cycles(repository_id)

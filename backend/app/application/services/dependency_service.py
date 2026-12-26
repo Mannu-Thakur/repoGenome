@@ -5,7 +5,15 @@ from typing import List, Dict, Any, Optional
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.domain.models import RepositoryVersion, Dependency, ApiEndpoint, Symbol, FileRecord
+from app.domain.models import (
+    ApiEndpoint,
+    DatabaseEntity,
+    Dependency,
+    FileRecord,
+    Repository,
+    RepositoryVersion,
+    Symbol,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -21,7 +29,8 @@ class DependencyService:
 
         version_stmt = (
             select(RepositoryVersion.id)
-            .where(RepositoryVersion.repository_id == repository_id)
+            .join(Repository, RepositoryVersion.repository_id == Repository.id)
+            .where(RepositoryVersion.repository_id == repository_id, Repository.deleted_at.is_(None))
             .order_by(RepositoryVersion.created_at.desc())
         )
         version_id = (await self.session.execute(version_stmt)).scalars().first()
@@ -33,6 +42,15 @@ class DependencyService:
             .scalars()
             .all()
         )
+        db_entities = list(
+            (await self.session.execute(select(DatabaseEntity).where(DatabaseEntity.repository_version_id == version_id)))
+            .scalars()
+            .all()
+        )
+        db_entity_by_sym: Dict[uuid.UUID, List[str]] = defaultdict(list)
+        for ent in db_entities:
+            if ent.symbol_id:
+                db_entity_by_sym[ent.symbol_id].append(ent.name)
         deps = list(
             (await self.session.execute(select(Dependency).where(Dependency.repository_version_id == version_id)))
             .scalars()
@@ -84,7 +102,13 @@ class DependencyService:
                 tables: List[str] = []
                 events: List[str] = []
                 if handler_sym:
+                    for ent_name in db_entity_by_sym.get(handler_sym.id, []):
+                        if ent_name not in tables:
+                            tables.append(ent_name)
                     for tgt in outgoing_targets.get(handler_sym.id, []):
+                        for ent_name in db_entity_by_sym.get(tgt.id, []):
+                            if ent_name not in tables:
+                                tables.append(ent_name)
                         tgt_path = files_map.get(tgt.file_id, "").lower()
                         tgt_name_lower = tgt.name.lower()
                         if "model" in tgt_path or "table" in tgt_name_lower or "repository" in tgt_name_lower:
@@ -137,7 +161,8 @@ class DependencyService:
 
         version_stmt = (
             select(RepositoryVersion.id)
-            .where(RepositoryVersion.repository_id == repository_id)
+            .join(Repository, RepositoryVersion.repository_id == Repository.id)
+            .where(RepositoryVersion.repository_id == repository_id, Repository.deleted_at.is_(None))
             .order_by(RepositoryVersion.created_at.desc())
         )
         version_id = (await self.session.execute(version_stmt)).scalars().first()
@@ -172,7 +197,7 @@ class DependencyService:
                 sub_nodes = list(g.nodes())[:500]
                 g = g.subgraph(sub_nodes)
             detected = []
-            for i, cycle in enumerate(nx.simple_cycles(g)):
+            for i, cycle in enumerate(nx.simple_cycles(g, length_bound=8)):
                 if i >= 10:
                     break
                 names = [symbols_map.get(node_id, node_id) for node_id in cycle]

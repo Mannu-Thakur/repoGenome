@@ -49,7 +49,7 @@ class IndexJobRepository(BaseRepository[IndexJob]):
             raise ConflictError(f"Cannot transition job from {job.status} to {new_status}")
             
         values_to_update = {"status": new_status}
-        if new_status in [JobStatus.CLONING, JobStatus.PARSING, JobStatus.ANALYZING]:
+        if new_status in [JobStatus.CLONING, JobStatus.PARSING, JobStatus.ANALYZING] and job.started_at is None:
             values_to_update["started_at"] = datetime.now(timezone.utc)
         elif new_status in [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED]:
             values_to_update["completed_at"] = datetime.now(timezone.utc)
@@ -76,7 +76,7 @@ class IndexJobRepository(BaseRepository[IndexJob]):
     async def complete_job(self, job_id: UUID, symbols_extracted: int, nodes_created: int, edges_created: int) -> None:
         await self.session.execute(
             update(IndexJob)
-            .where(IndexJob.id == job_id)
+            .where(IndexJob.id == job_id, IndexJob.status != JobStatus.CANCELLED)
             .values(
                 status=JobStatus.COMPLETED,
                 progress=100,
@@ -91,7 +91,10 @@ class IndexJobRepository(BaseRepository[IndexJob]):
     async def fail_job(self, job_id: UUID, error_code: str, error_message: str) -> None:
         await self.session.execute(
             update(IndexJob)
-            .where(IndexJob.id == job_id)
+            .where(
+                IndexJob.id == job_id,
+                IndexJob.status.not_in([JobStatus.CANCELLED, JobStatus.COMPLETED]),
+            )
             .values(
                 status=JobStatus.FAILED,
                 completed_at=datetime.now(timezone.utc),

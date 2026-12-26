@@ -1,3 +1,4 @@
+from collections import deque
 import hmac
 import hashlib
 from typing import Dict, Any
@@ -8,6 +9,33 @@ from app.core.config import settings
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
+
+# Bounded in-memory delivery replay guard fallback (used when Redis is unavailable)
+_SEEN_DELIVERIES: deque[str] = deque(maxlen=2048)
+_SEEN_DELIVERIES_SET: set[str] = set()
+
+
+async def _is_duplicate_delivery(delivery_id: str | None) -> bool:
+    if not delivery_id:
+        return False
+    clean_id = delivery_id.strip()
+    if not clean_id:
+        return False
+    try:
+        from app.infrastructure.redis.client import get_redis_client
+        client = get_redis_client()
+        if client is not None:
+            stored = await client.set(f"gh_delivery:{clean_id}", "1", nx=True, ex=86400)
+            return stored is None or stored is False
+    except Exception:
+        pass
+    if clean_id in _SEEN_DELIVERIES_SET:
+        return True
+    if len(_SEEN_DELIVERIES) >= (_SEEN_DELIVERIES.maxlen or 2048):
+        _SEEN_DELIVERIES_SET.discard(_SEEN_DELIVERIES.popleft())
+    _SEEN_DELIVERIES.append(clean_id)
+    _SEEN_DELIVERIES_SET.add(clean_id)
+    return False
 
 
 @router.post("/github")
@@ -32,7 +60,12 @@ async def github_webhook(request: Request, payload: Dict[str, Any]):
         raise HTTPException(status_code=503, detail="GitHub webhook secret not configured")
 
     event = request.headers.get("X-GitHub-Event") or "unknown"
-    logger.info("Received GitHub webhook", github_event=event)
+    delivery_id = request.headers.get("X-GitHub-Delivery")
+    if await _is_duplicate_delivery(delivery_id):
+        logger.info("Ignoring duplicate GitHub webhook delivery", delivery_id=delivery_id, github_event=event)
+        return {"status": "ok", "event": event, "queued": False, "duplicate": True}
+
+    logger.info("Received GitHub webhook", github_event=event, delivery_id=delivery_id)
 
     queued = False
     if event == "push":
@@ -43,4 +76,4 @@ async def github_webhook(request: Request, payload: Dict[str, Any]):
         except Exception as err:
             logger.warning("Webhook worker queue unavailable; event acknowledged without queuing", error=str(err))
 
-    return {"status": "ok", "event": event, "queued": queued}
+    return {"status": "ok", "event": event, "queued": queued, "duplicate": False}

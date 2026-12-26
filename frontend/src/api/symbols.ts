@@ -7,6 +7,11 @@ export interface SymbolItem {
   symbol_type: string;
   file_record_id: string;
   file_id: string;
+  file_path?: string;
+  start_line?: number;
+  end_line?: number;
+  complexity?: number;
+  signature?: string | null;
 }
 
 export const searchSymbols = (repoId: string, query = '') =>

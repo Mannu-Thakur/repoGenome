@@ -3,6 +3,7 @@ import { Search, Download, Database, Server, Zap } from 'lucide-react';
 import useAppStore from '../store/useAppStore';
 import { getDependencies } from '../api/graph';
 import { listRepositories } from '../api/repos';
+import { escapeCsvCell } from '../utils/csv';
 
 const ApiMatrixView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -74,14 +75,13 @@ const ApiMatrixView: React.FC = () => {
     const csvLines = [headers.join(',')];
 
     filteredRows.forEach(row => {
-      const escapeCsv = (val: any) => `"${(String(val ?? '')).replace(/"/g, '""')}"`;
       csvLines.push([
-        escapeCsv(row.method),
-        escapeCsv(row.path),
-        escapeCsv(row.handler),
-        escapeCsv((row.services || []).join('; ')),
-        escapeCsv((row.tables || []).join('; ')),
-        escapeCsv((row.events || []).join('; '))
+        escapeCsvCell(row.method),
+        escapeCsvCell(row.path),
+        escapeCsvCell(row.handler),
+        escapeCsvCell((row.services || []).join('; ')),
+        escapeCsvCell((row.tables || []).join('; ')),
+        escapeCsvCell((row.events || []).join('; '))
       ].join(','));
     });
 

@@ -1,4 +1,3 @@
-import asyncio
 import os
 import uuid
 from datetime import datetime, timezone
@@ -8,10 +7,11 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.services.pipeline_runner import run_index_pipeline_for_job
+from app.application.services.repository_service import _spawn_background_task
 from app.core.exceptions import NotFoundError
-from app.domain.enums import JobStatus, JobTrigger, JobType
+from app.domain.enums import JobTrigger, JobType
 from app.domain.models import IndexJob, Repository, RepositorySource
-from app.infrastructure.git.clone_manager import clone_manager
 from app.infrastructure.postgres.repositories.index_job_repository import IndexJobRepository
 
 logger = structlog.get_logger(__name__)
@@ -86,7 +86,7 @@ class IndexService:
         is_default_backend = repo.name == "repoGenome/backend" and not source_url
 
         if run_async:
-            asyncio.create_task(
+            _spawn_background_task(
                 self.run_index_job_background(job.id, repository_id, source_url, is_default_backend)
             )
 
@@ -105,82 +105,17 @@ class IndexService:
         source_url: Optional[str],
         is_default_backend: bool = False,
     ) -> None:
-        from app.application.services.indexer import CodebaseIndexer
-        from app.infrastructure.postgres.session import AsyncSessionLocal
+        workspace_path: Optional[str] = None
+        if source_url and os.path.isdir(source_url):
+            workspace_path = source_url
+        elif is_default_backend:
+            candidate = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+            if os.path.isdir(candidate):
+                workspace_path = candidate
 
-        cloned_path = None
-        target_dir: Optional[str] = None
-
-        async with AsyncSessionLocal() as bg_session:
-            job_repo = IndexJobRepository(bg_session)
-            try:
-                job = await job_repo.get(job_id)
-                if not job or job.status == JobStatus.CANCELLED:
-                    return
-
-                await job_repo.transition_status(job_id, JobStatus.CLONING)
-                await job_repo.update_progress(job_id, 15, "cloning", 0)
-                await bg_session.commit()
-
-                if source_url and source_url.startswith(("http://", "https://", "git://", "git@")):
-                    cloned_path = await clone_manager.shallow_clone(source_url)
-                    target_dir = str(cloned_path)
-                elif source_url and os.path.isdir(source_url):
-                    target_dir = source_url
-                elif is_default_backend:
-                    target_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-
-                if not target_dir or not os.path.isdir(target_dir):
-                    await job_repo.fail_job(
-                        job_id,
-                        "SOURCE_UNAVAILABLE",
-                        f"Repository source is unavailable for indexing: {source_url or 'none'}",
-                    )
-                    await bg_session.commit()
-                    return
-
-                # Refresh check in case job was cancelled during cloning
-                job = await job_repo.get(job_id)
-                if job and job.status == JobStatus.CANCELLED:
-                    return
-
-                await job_repo.transition_status(job_id, JobStatus.PARSING)
-                await job_repo.update_progress(job_id, 45, "parsing", 0)
-                await bg_session.commit()
-
-                indexer = CodebaseIndexer(bg_session)
-                stats = await indexer.index_directory(repository_id, target_dir)
-
-                files_count = int(stats.get("files", 0))
-                symbols_count = int(stats.get("symbols", 0))
-                deps_count = int(stats.get("dependencies", 0))
-
-                await job_repo.update_progress(job_id, 90, "finalizing", files_count)
-                await job_repo.complete_job(
-                    job_id=job_id,
-                    symbols_extracted=symbols_count,
-                    nodes_created=symbols_count,
-                    edges_created=deps_count,
-                )
-                await bg_session.commit()
-                logger.info(
-                    "Background index job completed",
-                    job_id=str(job_id),
-                    repository_id=str(repository_id),
-                    files=files_count,
-                    symbols=symbols_count,
-                )
-            except Exception as err:
-                await bg_session.rollback()
-                logger.error("Background index job failed", job_id=str(job_id), error=str(err))
-                try:
-                    await job_repo.fail_job(job_id, "INDEX_ERROR", str(err)[:950])
-                    await bg_session.commit()
-                except Exception:
-                    pass
-            finally:
-                if cloned_path and os.path.exists(str(cloned_path)):
-                    try:
-                        clone_manager.cleanup(cloned_path)
-                    except Exception:
-                        pass
+        await run_index_pipeline_for_job(
+            job_id=job_id,
+            repository_id=repository_id,
+            workspace_path=workspace_path,
+            source_url=source_url if not workspace_path else None,
+        )
