@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import ChatContainer from '../components/ai/ChatContainer';
 import Logo from '../components/common/Logo';
 import useAppStore from '../store/useAppStore';
-import { createChatSession, listChatSessions, getChatMessages, sendMessage } from '../api/ai';
+import { createChatSession, listChatSessions, getChatMessages, sendMessage, deleteChatSession } from '../api/ai';
 import { listRepositories, getRepositoryMetrics } from '../api/repos';
-import { Sparkles, GitBranch, Cpu, FileCode2, Zap, ShieldAlert, Activity, Plus, MessageSquare } from 'lucide-react';
+import { Sparkles, GitBranch, Cpu, FileCode2, Zap, ShieldAlert, Activity, Plus, MessageSquare, Trash2 } from 'lucide-react';
 
 const AiAssistantView: React.FC = () => {
   const activeRepository = useAppStore((state) => state.activeRepository);
@@ -72,6 +72,19 @@ const AiAssistantView: React.FC = () => {
     setSessionId(null);
     if (activeRepository) {
       setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
+    }
+  };
+
+  const handleDeleteSession = async (targetSessionId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await deleteChatSession(targetSessionId);
+      setSessions((prev) => prev.filter((s) => s.session_id !== targetSessionId));
+      if (sessionId === targetSessionId) {
+        handleNewChat();
+      }
+    } catch {
+      // ignore failed deletes in UI
     }
   };
 
@@ -307,26 +320,41 @@ const AiAssistantView: React.FC = () => {
               {sessions.slice(0, 8).map((s) => {
                 const isSelected = s.session_id === sessionId;
                 return (
-                  <button
+                  <div
                     key={s.session_id}
-                    onClick={() => handleSelectSession(s.session_id)}
-                    style={{
-                      textAlign: 'left',
-                      fontSize: 11,
-                      padding: '6px 9px',
-                      borderRadius: 8,
-                      border: isSelected ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid var(--glass-border)',
-                      background: isSelected ? 'rgba(56, 189, 248, 0.14)' : 'rgba(15, 23, 42, 0.35)',
-                      color: isSelected ? '#e0f2fe' : 'var(--text-secondary)',
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                    title={s.session_id}
+                    style={{ display: 'flex', alignItems: 'center', gap: 4 }}
                   >
-                    {s.title || 'Architecture Chat'} ({s.session_id.slice(0, 6)})
-                  </button>
+                    <button
+                      onClick={() => handleSelectSession(s.session_id)}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: 'left',
+                        fontSize: 11,
+                        padding: '6px 9px',
+                        borderRadius: 8,
+                        border: isSelected ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid var(--glass-border)',
+                        background: isSelected ? 'rgba(56, 189, 248, 0.14)' : 'rgba(15, 23, 42, 0.35)',
+                        color: isSelected ? '#e0f2fe' : 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                      title={s.session_id}
+                    >
+                      {s.title || 'Architecture Chat'} ({s.session_id.slice(0, 6)})
+                    </button>
+                    <button
+                      onClick={(e) => handleDeleteSession(s.session_id, e)}
+                      className="btn-ghost"
+                      style={{ padding: 5, borderRadius: 6, color: 'var(--text-muted)', flexShrink: 0 }}
+                      title="Delete session"
+                      aria-label="Delete session"
+                    >
+                      <Trash2 style={{ width: 12, height: 12 }} />
+                    </button>
+                  </div>
                 );
               })}
             </div>

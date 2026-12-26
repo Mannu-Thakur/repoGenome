@@ -3,7 +3,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 import structlog
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.ai_service import AIService, FinalResponse, get_ai_service
@@ -34,6 +34,11 @@ class ChatHistoryMessage(BaseModel):
     role: str
     content: str
     created_at: str | None = None
+
+
+class ChatSessionUpdateRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    title: str = Field(min_length=1, max_length=255)
 
 
 # In-process fallback map — only used when Redis/DB session persistence is unavailable.
@@ -89,6 +94,9 @@ async def _get_session_repo(session_id: uuid.UUID, db: AsyncSession) -> uuid.UUI
             await db.execute(select(ChatSession).where(ChatSession.id == session_id))
         ).scalars().first()
         if row:
+            if row.repository_id is not None:
+                SESSION_REPO_MAP[session_id] = row.repository_id
+                return row.repository_id
             parsed_repo_id, _ = _decode_session_title(row.title)
             if parsed_repo_id:
                 SESSION_REPO_MAP[session_id] = parsed_repo_id
@@ -113,7 +121,8 @@ async def create_chat_session(
         chat_session = ChatSession(
             id=session_id,
             user_id=current_user.id,
-            title=_encode_session_title(repository_id, "Architecture Chat"),
+            repository_id=repository_id,
+            title="Architecture Chat",
         )
         db.add(chat_session)
         await db.commit()
@@ -140,24 +149,93 @@ async def list_chat_sessions(
             if rid == repository_id
         ]
 
+    legacy_prefix = f"{SESSION_META_PREFIX}{repository_id}|%"
     rows = (
         await db.execute(
             select(ChatSession)
-            .where(ChatSession.user_id == current_user.id)
+            .where(
+                ChatSession.user_id == current_user.id,
+                or_(
+                    ChatSession.repository_id == repository_id,
+                    ChatSession.title.like(legacy_prefix),
+                ),
+            )
             .order_by(ChatSession.created_at.desc())
-            .limit(limit * 3)
+            .limit(limit)
         )
     ).scalars().all()
     results: List[ChatSessionResponse] = []
     for row in rows:
         parsed_repo_id, label = _decode_session_title(row.title)
-        if parsed_repo_id == repository_id:
+        resolved_repo_id = row.repository_id or parsed_repo_id
+        if resolved_repo_id == repository_id:
             results.append(
                 ChatSessionResponse(session_id=row.id, repository_id=repository_id, title=label)
             )
-            if len(results) >= limit:
-                break
     return results
+
+
+@router.patch("/chat/sessions/{session_id}", response_model=ChatSessionResponse)
+async def update_chat_session(
+    session_id: uuid.UUID,
+    request: ChatSessionUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
+) -> ChatSessionResponse:
+    chat_session = (
+        await db.execute(select(ChatSession).where(ChatSession.id == session_id))
+    ).scalars().first()
+    if chat_session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    if current_user is not None and chat_session.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied to chat session")
+
+    clean_title = request.title.strip()
+    if not clean_title:
+        raise HTTPException(status_code=422, detail="Title cannot be empty")
+    parsed_repo_id, _ = _decode_session_title(chat_session.title)
+    resolved_repo_id = chat_session.repository_id or parsed_repo_id
+    if resolved_repo_id is None:
+        raise HTTPException(status_code=400, detail="Chat session is missing repository binding")
+    chat_session.repository_id = resolved_repo_id
+    chat_session.title = clean_title
+    db.add(chat_session)
+    await db.commit()
+    return ChatSessionResponse(
+        session_id=chat_session.id,
+        repository_id=resolved_repo_id,
+        title=clean_title,
+    )
+
+
+@router.delete("/chat/sessions/{session_id}")
+async def delete_chat_session(
+    session_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
+) -> dict[str, str]:
+    chat_session = (
+        await db.execute(select(ChatSession).where(ChatSession.id == session_id))
+    ).scalars().first()
+    if chat_session is None:
+        if session_id in SESSION_REPO_MAP:
+            SESSION_REPO_MAP.pop(session_id, None)
+            return {"status": "deleted"}
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    if current_user is not None and chat_session.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied to chat session")
+
+    await db.delete(chat_session)
+    await db.commit()
+    SESSION_REPO_MAP.pop(session_id, None)
+    try:
+        from app.infrastructure.redis.client import get_redis_client
+        client = get_redis_client()
+        if client is not None:
+            await client.delete(f"chat_session:{session_id}")
+    except Exception:
+        pass
+    return {"status": "deleted"}
 
 
 @router.get("/chat/sessions/{session_id}/messages", response_model=List[ChatHistoryMessage])

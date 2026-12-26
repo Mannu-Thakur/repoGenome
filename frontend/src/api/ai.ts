@@ -19,6 +19,17 @@ export const listChatSessions = (repoId: string, limit = 20) =>
 export const getChatMessages = (sessionId: string, limit = 100) =>
   apiFetch<ChatHistoryMessage[]>(`/chat/sessions/${sessionId}/messages?limit=${limit}`);
 
+export const renameChatSession = (sessionId: string, title: string) =>
+  apiFetch<ChatSession>(`/chat/sessions/${sessionId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title })
+  });
+
+export const deleteChatSession = (sessionId: string) =>
+  apiFetch<{ status: string }>(`/chat/sessions/${sessionId}`, {
+    method: 'DELETE'
+  });
+
 export const sendMessage = (sessionId: string, message: string, repoId?: string) => 
   apiFetch<any>(`/chat/sessions/${sessionId}/messages`, {
     method: 'POST',

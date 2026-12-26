@@ -35,9 +35,24 @@ def get_engine() -> AsyncEngine:
     return _engine
 
 async def init_db() -> None:
+    from sqlalchemy import text
+
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if engine.dialect.name == "sqlite":
+            cols = (await conn.execute(text("PRAGMA table_info(chat_sessions)"))).fetchall()
+            col_names = {row[1] for row in cols}
+            if "repository_id" not in col_names:
+                await conn.execute(
+                    text("ALTER TABLE chat_sessions ADD COLUMN repository_id VARCHAR(36)")
+                )
+                await conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_chat_sessions_repository_id "
+                        "ON chat_sessions (repository_id)"
+                    )
+                )
     
     # Auto-index initial codebase repository
     try:

@@ -42,8 +42,10 @@ All API routes are mounted under `/api/v1` unless noted otherwise.
     "query": "What is the impact of changing OrderService?"
   }
   ```
-- `POST /api/v1/repositories/{repository_id}/chat/sessions` — Creates a chat session (persisted for authenticated users).
-- `GET /api/v1/repositories/{repository_id}/chat/sessions` — Lists persisted chat sessions for the repository.
+- `POST /api/v1/repositories/{repository_id}/chat/sessions` — Creates a chat session bound via `repository_id` (persisted for authenticated users).
+- `GET /api/v1/repositories/{repository_id}/chat/sessions` — Lists persisted chat sessions for the repository (supports legacy prefix-encoded rows).
+- `PATCH /api/v1/chat/sessions/{session_id}` — Renames a chat session (owner-checked).
+- `DELETE /api/v1/chat/sessions/{session_id}` — Deletes a chat session and cascades its messages (owner-checked).
 - `POST /api/v1/chat/sessions/{session_id}/messages` — Sends a message and returns answer, confidence, citations, and metadata.
 - `GET /api/v1/chat/sessions/{session_id}/messages` — Retrieves persisted message history for a session.
 

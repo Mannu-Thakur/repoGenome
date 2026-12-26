@@ -153,38 +153,55 @@ def test_embedding_stage_and_incremental_pipeline_persist_refs(tmp_path):
 
 
 def test_alembic_initial_migration_matches_orm_models():
-    migration_path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "001_initial_schema.py"
-    source = migration_path.read_text(encoding="utf-8")
-    tree = ast.parse(source)
+    versions_dir = Path(__file__).resolve().parents[2] / "migrations" / "versions"
+    migration_files = sorted(versions_dir.glob("*.py"))
+    assert migration_files, "Expected Alembic migration files"
 
     migrated_tables: dict[str, set[str]] = {}
     dropped_tables: set[str] = set()
+    dropped_columns: set[tuple[str, str]] = set()
 
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            if node.func.attr == "create_table" and node.args and isinstance(node.args[0], ast.Constant):
-                table_name = node.args[0].value
-                cols = set()
-                for arg in node.args[1:]:
+    for migration_path in migration_files:
+        tree = ast.parse(migration_path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "create_table" and node.args and isinstance(node.args[0], ast.Constant):
+                    table_name = node.args[0].value
+                    cols = migrated_tables.setdefault(table_name, set())
+                    for arg in node.args[1:]:
+                        if (
+                            isinstance(arg, ast.Call)
+                            and isinstance(arg.func, ast.Attribute)
+                            and arg.func.attr == "Column"
+                            and arg.args
+                            and isinstance(arg.args[0], ast.Constant)
+                        ):
+                            cols.add(arg.args[0].value)
+                elif node.func.attr == "add_column" and len(node.args) >= 2 and isinstance(node.args[0], ast.Constant):
+                    table_name = node.args[0].value
+                    col_arg = node.args[1]
                     if (
-                        isinstance(arg, ast.Call)
-                        and isinstance(arg.func, ast.Attribute)
-                        and arg.func.attr == "Column"
-                        and arg.args
-                        and isinstance(arg.args[0], ast.Constant)
+                        isinstance(col_arg, ast.Call)
+                        and isinstance(col_arg.func, ast.Attribute)
+                        and col_arg.func.attr == "Column"
+                        and col_arg.args
+                        and isinstance(col_arg.args[0], ast.Constant)
                     ):
-                        cols.add(arg.args[0].value)
-                migrated_tables[table_name] = cols
-            elif node.func.attr == "drop_table" and node.args and isinstance(node.args[0], ast.Constant):
-                dropped_tables.add(node.args[0].value)
+                        migrated_tables.setdefault(table_name, set()).add(col_arg.args[0].value)
+                elif node.func.attr == "drop_table" and node.args and isinstance(node.args[0], ast.Constant):
+                    dropped_tables.add(node.args[0].value)
+                elif node.func.attr == "drop_column" and len(node.args) >= 2:
+                    if isinstance(node.args[0], ast.Constant) and isinstance(node.args[1], ast.Constant):
+                        dropped_columns.add((node.args[0].value, node.args[1].value))
 
     for table_name, table in Base.metadata.tables.items():
-        assert table_name in migrated_tables, f"Missing table in migration: {table_name}"
+        assert table_name in migrated_tables, f"Missing table in migrations: {table_name}"
         expected_cols = {c.name for c in table.columns}
         missing_cols = expected_cols - migrated_tables[table_name]
-        assert not missing_cols, f"Table '{table_name}' missing columns in 001_initial_schema.py: {missing_cols}"
+        assert not missing_cols, f"Table '{table_name}' missing columns across migrations: {missing_cols}"
         assert table_name in dropped_tables, f"downgrade() missing drop_table('{table_name}')"
 
+    assert ("chat_sessions", "repository_id") in dropped_columns
     assert "document_chunks" in migrated_tables
     assert "document_chunks" in dropped_tables
 
