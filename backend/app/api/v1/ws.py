@@ -1,11 +1,16 @@
 import asyncio
 from collections import defaultdict, deque
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+import uuid
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
 
 from app.core.config import settings
-from app.core.exceptions import AuthenticationError
+from app.core.dependencies import ensure_repository_access, get_accessible_org_ids
+from app.core.exceptions import AuthenticationError, AuthorizationError, NotFoundError
 from app.core.security import verify_token
+from app.infrastructure.postgres.repositories.user_repository import UserRepository
+from app.infrastructure.postgres.session import get_db
 
 logger = structlog.get_logger(__name__)
 
@@ -17,6 +22,8 @@ class ConnectionManager:
 
     def __init__(self) -> None:
         self._live: set[WebSocket] = set()
+        # None = unrestricted (dev unauthenticated or superuser); set[str] = allowed organization IDs
+        self._live_scopes: dict[WebSocket, set[str] | None] = {}
         self._repos: dict[str, set[WebSocket]] = defaultdict(set)
         self._local_events: deque[str] = deque(maxlen=512)
         self._local_event_set: set[str] = set()
@@ -34,12 +41,18 @@ class ConnectionManager:
         """Return True if this event_id was already broadcast in-process."""
         return bool(event_id and event_id in self._local_event_set)
 
-    async def connect_live(self, websocket: WebSocket) -> None:
+    async def connect_live(
+        self,
+        websocket: WebSocket,
+        allowed_org_ids: set[str] | None = None,
+    ) -> None:
         await websocket.accept()
         self._live.add(websocket)
+        self._live_scopes[websocket] = allowed_org_ids
 
     def disconnect_live(self, websocket: WebSocket) -> None:
         self._live.discard(websocket)
+        self._live_scopes.pop(websocket, None)
 
     async def connect_repo(self, repository_id: str, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -52,10 +65,18 @@ class ConnectionManager:
             if not conns:
                 self._repos.pop(repository_id, None)
 
-    async def broadcast_live(self, payload: dict) -> None:
+    async def broadcast_live(
+        self,
+        payload: dict,
+        organization_id: str | None = None,
+    ) -> None:
         self._record_local_event(payload.get("event_id"))
+        target_org = organization_id or payload.get("organization_id")
         stale: list[WebSocket] = []
         for ws in list(self._live):
+            scope = self._live_scopes.get(ws)
+            if target_org and scope is not None and str(target_org) not in scope:
+                continue
             try:
                 await ws.send_json(payload)
             except Exception:
@@ -63,7 +84,12 @@ class ConnectionManager:
         for ws in stale:
             self.disconnect_live(ws)
 
-    async def broadcast_repo(self, repository_id: str, payload: dict) -> None:
+    async def broadcast_repo(
+        self,
+        repository_id: str,
+        payload: dict,
+        organization_id: str | None = None,
+    ) -> None:
         self._record_local_event(payload.get("event_id"))
         stale: list[WebSocket] = []
         for ws in list(self._repos.get(repository_id, ())):
@@ -73,7 +99,7 @@ class ConnectionManager:
                 stale.append(ws)
         for ws in stale:
             self.disconnect_repo(repository_id, ws)
-        await self.broadcast_live(payload)
+        await self.broadcast_live(payload, organization_id=organization_id)
 
 
 ws_manager = ConnectionManager()
@@ -102,7 +128,7 @@ async def _forward_redis_channel(websocket: WebSocket, channel: str) -> None:
         logger.debug("Stopped Redis WebSocket bridge", channel=channel, error=str(err))
 
 
-async def _authenticate_websocket(websocket: WebSocket, token: str | None) -> bool:
+async def _authenticate_websocket(websocket: WebSocket, token: str | None) -> tuple[bool, str | None]:
     """Verify JWT access token from query param before accepting the connection.
 
     In production, a valid access token is required. Outside production, missing
@@ -112,37 +138,80 @@ async def _authenticate_websocket(websocket: WebSocket, token: str | None) -> bo
     if token is None:
         if settings.app_env == "production":
             await websocket.close(code=4001, reason="Missing authentication token")
-            return False
-        return True
+            return False, None
+        return True, None
 
     stripped_token = token.strip()
     if not stripped_token:
         await websocket.close(code=4001, reason="Invalid or expired token")
-        return False
+        return False, None
 
     try:
         payload = verify_token(stripped_token)
     except AuthenticationError:
         await websocket.close(code=4001, reason="Invalid or expired token")
-        return False
+        return False, None
 
     if payload.type != "access":
         await websocket.close(code=4001, reason="Invalid token type")
-        return False
+        return False, None
 
-    return True
+    return True, payload.sub
+
+
+async def _resolve_ws_user(
+    websocket: WebSocket,
+    subject: str | None,
+    db: AsyncSession,
+) -> tuple[bool, object | None]:
+    if subject is None:
+        return True, None
+    try:
+        user_uuid = uuid.UUID(subject)
+    except ValueError:
+        if settings.app_env == "production":
+            await websocket.close(code=4001, reason="Invalid token subject")
+            return False, None
+        return True, None
+
+    user = await UserRepository(db).get_by_id(user_uuid)
+    if user is None:
+        if settings.app_env == "production":
+            await websocket.close(code=4001, reason="User not found")
+            return False, None
+        return True, None
+    if not user.is_active:
+        await websocket.close(code=4001, reason="Account is deactivated")
+        return False, None
+    return True, user
 
 
 @router.websocket("/live")
 async def global_live_websocket(
     websocket: WebSocket,
     token: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
 ) -> None:
-    if not await _authenticate_websocket(websocket, token):
+    ok, subject = await _authenticate_websocket(websocket, token)
+    if not ok:
         return
-    await ws_manager.connect_live(websocket)
+    user_ok, user = await _resolve_ws_user(websocket, subject, db)
+    if not user_ok:
+        return
+
+    allowed_org_ids: set[str] | None = None
+    if user is not None and not getattr(user, "is_superuser", False):
+        org_ids = await get_accessible_org_ids(db, user)  # type: ignore[arg-type]
+        allowed_org_ids = {str(oid) for oid in org_ids}
+
+    await ws_manager.connect_live(websocket, allowed_org_ids=allowed_org_ids)
     logger.info("Global live WebSocket connected")
-    redis_task = asyncio.create_task(_forward_redis_channel(websocket, "repo:live"))
+    # Only bridge global Redis repo:live stream for unrestricted/superuser sessions
+    redis_task = (
+        asyncio.create_task(_forward_redis_channel(websocket, "repo:live"))
+        if allowed_org_ids is None
+        else None
+    )
     try:
         await websocket.send_json({"type": "connection_established", "status": "connected"})
         while True:
@@ -151,11 +220,12 @@ async def global_live_websocket(
     except WebSocketDisconnect:
         logger.info("Global live WebSocket disconnected")
     finally:
-        redis_task.cancel()
-        try:
-            await redis_task
-        except (asyncio.CancelledError, Exception):
-            pass
+        if redis_task is not None:
+            redis_task.cancel()
+            try:
+                await redis_task
+            except (asyncio.CancelledError, Exception):
+                pass
         ws_manager.disconnect_live(websocket)
 
 
@@ -164,9 +234,30 @@ async def repository_websocket(
     websocket: WebSocket,
     repository_id: str,
     token: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
 ) -> None:
-    if not await _authenticate_websocket(websocket, token):
+    ok, subject = await _authenticate_websocket(websocket, token)
+    if not ok:
         return
+    user_ok, user = await _resolve_ws_user(websocket, subject, db)
+    if not user_ok:
+        return
+
+    if user is not None:
+        try:
+            repo_uuid = uuid.UUID(repository_id)
+        except ValueError:
+            repo_uuid = None
+        if repo_uuid is not None:
+            try:
+                await ensure_repository_access(db, repo_uuid, user)  # type: ignore[arg-type]
+            except AuthorizationError:
+                await websocket.close(code=4003, reason="Access denied to repository")
+                return
+            except NotFoundError:
+                await websocket.close(code=4004, reason="Repository not found")
+                return
+
     await ws_manager.connect_repo(repository_id, websocket)
     logger.info("WebSocket connected", repository_id=repository_id)
     redis_task = asyncio.create_task(_forward_redis_channel(websocket, f"repo:{repository_id}"))

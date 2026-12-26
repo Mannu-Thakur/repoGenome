@@ -41,6 +41,15 @@ export interface OrgMemberItem {
   joined_at?: string | null;
 }
 
+export interface ProjectItem {
+  id: string;
+  organization_id: string;
+  name: string;
+  description?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export const registerUser = (data: { email: string; password: string; full_name: string }) =>
   apiFetch<AuthUser>('/auth/register', {
     method: 'POST',
@@ -101,5 +110,19 @@ export const inviteOrgMember = (orgId: string, data: { email: string; role: stri
 
 export const removeOrgMember = (orgId: string, userId: string) =>
   apiFetch<{ message: string }>(`/organizations/${orgId}/members/${userId}`, {
+    method: 'DELETE'
+  });
+
+export const listOrgProjects = (orgId: string) =>
+  apiFetch<ProjectItem[]>(`/organizations/${orgId}/projects`);
+
+export const createOrgProject = (orgId: string, data: { name: string; description?: string }) =>
+  apiFetch<ProjectItem>(`/organizations/${orgId}/projects`, {
+    method: 'POST',
+    body: JSON.stringify(data)
+  });
+
+export const deleteOrgProject = (orgId: string, projectId: string) =>
+  apiFetch<{ message: string }>(`/organizations/${orgId}/projects/${projectId}`, {
     method: 'DELETE'
   });

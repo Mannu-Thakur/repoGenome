@@ -10,7 +10,8 @@ import {
   Check,
   AlertCircle,
   Users,
-  ShieldCheck
+  ShieldCheck,
+  FolderKanban
 } from 'lucide-react';
 import useAppStore from '../store/useAppStore';
 import {
@@ -18,6 +19,7 @@ import {
   ApiKeyItem,
   OrganizationItem,
   OrgMemberItem,
+  ProjectItem,
   registerUser,
   loginUser,
   logoutUser,
@@ -30,7 +32,10 @@ import {
   createOrganization,
   listOrgMembers,
   inviteOrgMember,
-  removeOrgMember
+  removeOrgMember,
+  listOrgProjects,
+  createOrgProject,
+  deleteOrgProject
 } from '../api/auth';
 
 const SettingsView: React.FC = () => {
@@ -52,7 +57,9 @@ const SettingsView: React.FC = () => {
   const [orgs, setOrgs] = useState<OrganizationItem[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
   const [members, setMembers] = useState<OrgMemberItem[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [newOrgName, setNewOrgName] = useState('');
+  const [newProjectName, setNewProjectName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('member');
 
@@ -72,6 +79,7 @@ const SettingsView: React.FC = () => {
       setOrgs([]);
       setSelectedOrgId(null);
       setMembers([]);
+      setProjects([]);
       return;
     }
     try {
@@ -98,6 +106,7 @@ const SettingsView: React.FC = () => {
   useEffect(() => {
     if (!token || !selectedOrgId) {
       setMembers([]);
+      setProjects([]);
       return;
     }
     let mounted = true;
@@ -107,6 +116,13 @@ const SettingsView: React.FC = () => {
       })
       .catch((err: any) => {
         if (mounted) setErrorMsg(err?.message || 'Failed to load organization members.');
+      });
+    listOrgProjects(selectedOrgId)
+      .then((res) => {
+        if (mounted && Array.isArray(res)) setProjects(res);
+      })
+      .catch(() => {
+        if (mounted) setProjects([]);
       });
     return () => { mounted = false; };
   }, [token, selectedOrgId]);
@@ -234,6 +250,32 @@ const SettingsView: React.FC = () => {
       showSuccess('Member removed.');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to remove member.');
+    }
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrgId || !newProjectName.trim()) return;
+    setErrorMsg(null);
+    try {
+      const created = await createOrgProject(selectedOrgId, { name: newProjectName.trim() });
+      setProjects((prev) => [created, ...prev]);
+      setNewProjectName('');
+      showSuccess(`Project "${created.name}" created.`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to create project.');
+    }
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    if (!selectedOrgId) return;
+    setErrorMsg(null);
+    try {
+      await deleteOrgProject(selectedOrgId, projectId);
+      setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      showSuccess('Project deleted.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to delete project.');
     }
   };
 
@@ -514,6 +556,59 @@ const SettingsView: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {selectedOrg && (
+              <div className="glass-card" style={{ padding: 20 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <FolderKanban style={{ width: 16, height: 16, color: '#38bdf8' }} />
+                    <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                      Projects — {selectedOrg.name}
+                    </h2>
+                  </div>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{projects.length} project(s)</span>
+                </div>
+
+                {['owner', 'admin', 'member'].includes((selectedOrg.role || '').toLowerCase()) && (
+                  <form onSubmit={handleCreateProject} style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                    <input
+                      type="text"
+                      className="glass-input"
+                      style={{ flex: 1, padding: '8px 12px', fontSize: 13 }}
+                      placeholder="New project name..."
+                      value={newProjectName}
+                      onChange={(e) => setNewProjectName(e.target.value)}
+                    />
+                    <button type="submit" className="neo-btn" style={{ color: '#38bdf8', fontSize: 12 }}>
+                      <Plus style={{ width: 13, height: 13 }} />
+                      Create Project
+                    </button>
+                  </form>
+                )}
+
+                {projects.length === 0 ? (
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
+                    No projects yet. Create one to scope repositories and access control to this organization.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {projects.map((p) => (
+                      <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</div>
+                          {p.description && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.description}</div>}
+                        </div>
+                        {['owner', 'admin'].includes((selectedOrg.role || '').toLowerCase()) && (
+                          <button onClick={() => handleDeleteProject(p.id)} className="icon-btn" style={{ color: '#fb7185' }} title="Delete project">
+                            <Trash2 style={{ width: 14, height: 14 }} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

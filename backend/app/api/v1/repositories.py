@@ -46,8 +46,19 @@ async def upload_repository_archive(
     file: UploadFile = File(...),
     name: Optional[str] = Form(default=None),
     branch: Optional[str] = Form(default=None),
+    project_id: Optional[str] = Form(default=None),
     service: RepositoryService = Depends(get_repo_service),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(require_auth_in_production),
 ):
+    parsed_project_id: Optional[uuid.UUID] = None
+    if project_id and project_id.strip():
+        try:
+            parsed_project_id = uuid.UUID(project_id.strip())
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid project_id")
+        await ensure_project_access(db, parsed_project_id, current_user, allowed_roles=_WRITE_ROLES)
+
     filename = file.filename or "upload.zip"
     if not filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only .zip archives are supported")
@@ -75,6 +86,7 @@ async def upload_repository_archive(
             archive_path=archive_path,
             extracted_dir=extracted_dir,
             branch=branch,
+            project_id=parsed_project_id,
         )
         return repo
     except ArchiveSecurityError as exc:

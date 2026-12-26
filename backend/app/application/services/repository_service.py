@@ -84,11 +84,12 @@ class RepositoryService:
         archive_path: Path,
         extracted_dir: Path,
         branch: Optional[str] = None,
+        project_id: Optional[uuid.UUID] = None,
     ) -> Repository:
         archive_extractor.extract_zip(archive_path, extracted_dir)
 
         repo_id = uuid.uuid4()
-        repo = Repository(id=repo_id, name=name)
+        repo = Repository(id=repo_id, name=name, project_id=project_id)
         source = RepositorySource(
             id=uuid.uuid4(),
             repository_id=repo_id,

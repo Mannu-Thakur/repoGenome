@@ -10,11 +10,17 @@ export const createRepository = (data: Partial<Repository> & Record<string, any>
     body: JSON.stringify(data)
   });
 
-export const uploadRepositoryArchive = (file: File, name?: string, branch?: string) => {
+export const uploadRepositoryArchive = (
+  file: File,
+  name?: string,
+  branch?: string,
+  projectId?: string
+) => {
   const formData = new FormData();
   formData.append('file', file);
   if (name) formData.append('name', name);
   if (branch) formData.append('branch', branch);
+  if (projectId) formData.append('project_id', projectId);
   return apiFetch<Repository>('/repositories/upload', {
     method: 'POST',
     body: formData

@@ -1,11 +1,13 @@
 import re
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_active_user, User
 from app.domain.enums import MemberRole
+from app.domain.models import Project
 from app.infrastructure.postgres.repositories.organization_repository import OrganizationRepository
 from app.infrastructure.postgres.repositories.user_repository import UserRepository
 from app.infrastructure.postgres.session import get_db
@@ -29,6 +31,11 @@ class MemberInvite(BaseModel):
 
 class MemberUpdate(BaseModel):
     role: str
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=1000)
 
 
 def _slugify(name: str) -> str:
@@ -282,3 +289,92 @@ async def remove_member(
     await org_repo.remove_member(org_uuid, target_uuid)
     await db.commit()
     return {"message": "Member removed"}
+
+
+def _serialize_project(project: Project) -> dict:
+    return {
+        "id": str(project.id),
+        "organization_id": str(project.organization_id),
+        "name": project.name,
+        "description": project.description,
+        "created_at": project.created_at.isoformat() if project.created_at else None,
+        "updated_at": project.updated_at.isoformat() if project.updated_at else None,
+    }
+
+
+@router.post("/{org_id}/projects", status_code=status.HTTP_201_CREATED)
+async def create_project(
+    org_id: str,
+    project_in: ProjectCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    org_repo = OrganizationRepository(db)
+    actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if actor_role is None and not current_user.is_superuser:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this organization")
+    if actor_role not in {MemberRole.OWNER, MemberRole.ADMIN, MemberRole.MEMBER} and not current_user.is_superuser:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Member role or higher required")
+
+    clean_name = project_in.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Project name is required")
+
+    project = Project(
+        id=uuid.uuid4(),
+        organization_id=org_uuid,
+        name=clean_name,
+        description=project_in.description.strip() if project_in.description else None,
+    )
+    db.add(project)
+    await db.commit()
+    await db.refresh(project)
+    return _serialize_project(project)
+
+
+@router.get("/{org_id}/projects")
+async def list_projects(
+    org_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    org_repo = OrganizationRepository(db)
+    role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if role is None and not current_user.is_superuser:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this organization")
+
+    rows = (
+        await db.execute(
+            select(Project).where(Project.organization_id == org_uuid).order_by(Project.created_at.desc())
+        )
+    ).scalars().all()
+    return [_serialize_project(p) for p in rows]
+
+
+@router.delete("/{org_id}/projects/{project_id}")
+async def delete_project(
+    org_id: str,
+    project_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    proj_uuid = _parse_uuid(project_id, "project ID")
+    org_repo = OrganizationRepository(db)
+    actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if actor_role not in {MemberRole.OWNER, MemberRole.ADMIN} and not current_user.is_superuser:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner or admin role required")
+
+    project = (
+        await db.execute(
+            select(Project).where(Project.id == proj_uuid, Project.organization_id == org_uuid)
+        )
+    ).scalars().first()
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+    await db.delete(project)
+    await db.commit()
+    return {"message": "Project deleted"}

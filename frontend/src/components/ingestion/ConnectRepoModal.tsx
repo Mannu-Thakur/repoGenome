@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link2, UploadCloud, AlertCircle } from 'lucide-react';
 import useAppStore from '../../store/useAppStore';
 import { createRepository, uploadRepositoryArchive, listRepositories } from '../../api/repos';
+import { listOrganizations, listOrgProjects } from '../../api/auth';
 
 interface ConnectRepoModalProps {
   isOpen?: boolean;
@@ -18,6 +19,7 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
   const setStoreIsOpen = useAppStore((state) => state.setIsConnectModalOpen);
   const setActiveRepository = useAppStore((state) => state.setActiveRepository);
   const setRepositories = useAppStore((state) => state.setRepositories);
+  const token = useAppStore((state) => state.token);
 
   const modalOpen = isOpen !== undefined ? isOpen : storeIsOpen;
   const handleClose = onClose || (() => setStoreIsOpen(false));
@@ -26,10 +28,42 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
   const [githubUrl, setGithubUrl] = useState('');
   const [branch, setBranch] = useState('main');
   const [file, setFile] = useState<File | null>(null);
+  const [projectOptions, setProjectOptions] = useState<Array<{ id: string; label: string }>>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const setActiveTab = useAppStore((state) => state.setActiveTab);
+
+  useEffect(() => {
+    if (!modalOpen || !token) {
+      setProjectOptions([]);
+      setSelectedProjectId('');
+      return;
+    }
+    let mounted = true;
+    listOrganizations()
+      .then(async (orgs) => {
+        if (!mounted || !Array.isArray(orgs)) return;
+        const writableOrgs = orgs.filter((o) =>
+          ['owner', 'admin', 'member'].includes((o.role || '').toLowerCase())
+        );
+        const groups = await Promise.all(
+          writableOrgs.map(async (org) => {
+            const projs = await listOrgProjects(org.id).catch(() => []);
+            return (Array.isArray(projs) ? projs : []).map((p) => ({
+              id: p.id,
+              label: `${org.name} / ${p.name}`,
+            }));
+          })
+        );
+        if (mounted) setProjectOptions(groups.flat());
+      })
+      .catch(() => {
+        if (mounted) setProjectOptions([]);
+      });
+    return () => { mounted = false; };
+  }, [modalOpen, token]);
 
   if (!modalOpen) return null;
 
@@ -44,13 +78,15 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
 
     try {
       const trimmedBranch = branch.trim() || undefined;
+      const projectId = selectedProjectId || undefined;
       const newRepo = sourceType === 'zip' && file
-        ? await uploadRepositoryArchive(file, repoName, trimmedBranch)
+        ? await uploadRepositoryArchive(file, repoName, trimmedBranch, projectId)
         : await createRepository({
             name: repoName,
             source_type: sourceType === 'github' ? 'github' : 'archive',
             source_url: githubUrl || (file ? file.name : repoName),
-            branch: trimmedBranch
+            branch: trimmedBranch,
+            ...(projectId ? { project_id: projectId } : {}),
           });
       if (newRepo) {
         setActiveRepository(newRepo);
@@ -211,6 +247,26 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
                 style={{ width: '100%', padding: '10px 14px', fontSize: 13 }}
               />
             </div>
+
+            {projectOptions.length > 0 && (
+              <div>
+                <label htmlFor="project-scope" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  Organization Project (Optional)
+                </label>
+                <select
+                  id="project-scope"
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(e.target.value)}
+                  className="glass-input"
+                  style={{ width: '100%', padding: '10px 14px', fontSize: 13 }}
+                >
+                  <option value="">Personal / Unscoped</option>
+                  {projectOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {errorMessage && (
               <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.35)', color: '#f87171', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}>

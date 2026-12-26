@@ -60,6 +60,7 @@ class JobStateMachine:
         )
 
         resolved_repo_id = repository_id
+        resolved_org_id: Optional[str] = None
 
         # Persist state update to PostgreSQL / SQLite when job_id is a valid UUID
         try:
@@ -68,7 +69,9 @@ class JobStateMachine:
             job_uuid = None
 
         async def _apply_update(session: Any) -> None:
-            nonlocal resolved_repo_id
+            nonlocal resolved_repo_id, resolved_org_id
+            from sqlalchemy import select
+            from app.domain.models import Project, Repository
             from app.infrastructure.postgres.repositories.index_job_repository import IndexJobRepository
 
             mapped_status = _STATUS_MAP.get(str(new_status).upper(), JobStatus.PARSING)
@@ -79,6 +82,20 @@ class JobStateMachine:
                     return
                 if not resolved_repo_id and getattr(job, "repository_id", None):
                     resolved_repo_id = str(job.repository_id)
+                if resolved_repo_id:
+                    try:
+                        r_uuid = uuid.UUID(str(resolved_repo_id))
+                        org_row = (
+                            await session.execute(
+                                select(Project.organization_id)
+                                .join(Repository, Repository.project_id == Project.id)
+                                .where(Repository.id == r_uuid)
+                            )
+                        ).scalar_one_or_none()
+                        if org_row is not None:
+                            resolved_org_id = str(org_row)
+                    except (ValueError, TypeError):
+                        pass
                 if mapped_status == JobStatus.COMPLETED:
                     await job_repo.complete_job(
                         job_id=job_uuid,
@@ -121,6 +138,7 @@ class JobStateMachine:
             "type": "job_progress",
             "job_id": str(job_id),
             "repository_id": resolved_repo_id,
+            "organization_id": resolved_org_id,
             "status": new_status,
             "progress": max(0, min(100, int(progress))),
             "step": message,
@@ -136,9 +154,13 @@ class JobStateMachine:
             from app.api.v1.ws import ws_manager
 
             if resolved_repo_id:
-                await ws_manager.broadcast_repo(resolved_repo_id, event_payload)
+                await ws_manager.broadcast_repo(
+                    resolved_repo_id,
+                    event_payload,
+                    organization_id=resolved_org_id,
+                )
             else:
-                await ws_manager.broadcast_live(event_payload)
+                await ws_manager.broadcast_live(event_payload, organization_id=resolved_org_id)
         except Exception as err:
             logger.debug("In-process WebSocket broadcast skipped", error=str(err))
 
@@ -147,7 +169,8 @@ class JobStateMachine:
             client = get_redis_client()
             if client:
                 await client.publish(f"job_updates:{job_id}", json.dumps(event_payload))
-                await client.publish("repo:live", json.dumps(event_payload))
+                if resolved_org_id is None:
+                    await client.publish("repo:live", json.dumps(event_payload))
             if resolved_repo_id:
                 from app.infrastructure.redis.pubsub import publisher
 

@@ -15,6 +15,7 @@ All API routes are mounted under `/api/v1` unless noted otherwise.
 - `GET /api/v1/users/me`, `PATCH /api/v1/users/me`
 - `GET /api/v1/users/me/api-keys`, `POST /api/v1/users/me/api-keys`, `DELETE /api/v1/users/me/api-keys/{key_id}` — API keys authenticate via `X-API-Key` or `Authorization: Bearer rg_...`.
 - `GET /api/v1/organizations`, `POST /api/v1/organizations` (and membership RBAC routes)
+- `GET /api/v1/organizations/{org_id}/projects`, `POST /api/v1/organizations/{org_id}/projects`, `DELETE /api/v1/organizations/{org_id}/projects/{project_id}` — Org-scoped project CRUD (`owner`/`admin`/`member` to create, `owner`/`admin` to delete).
 - `GET /api/v1/audit` — Paginated audit event log filtered by organization or user.
 
 ## Repositories, Indexes & Jobs
@@ -52,5 +53,5 @@ Project-scoped repositories enforce organization membership RBAC when authentica
 
 ## Webhooks & Real-Time WebSockets
 - `POST /api/v1/webhooks/github` — HMAC-verified GitHub webhook handler with `X-GitHub-Delivery` replay deduplication.
-- `WS /api/v1/ws/live` — Global live event stream (JWT required in production).
-- `WS /api/v1/ws/repositories/{repository_id}` — Repository-scoped live `job_progress` stream backed by in-process fan-out and Redis Pub/Sub.
+- `WS /api/v1/ws/live` — Global live event stream (JWT required in production; filters org-scoped events by membership).
+- `WS /api/v1/ws/repositories/{repository_id}` — Repository-scoped live `job_progress` stream enforcing tenant access (`4003` forbidden, `4004` not found) backed by in-process fan-out and Redis Pub/Sub.
