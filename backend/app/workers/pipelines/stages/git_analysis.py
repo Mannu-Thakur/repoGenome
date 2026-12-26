@@ -1,7 +1,35 @@
+import os
+from pathlib import Path
+from app.infrastructure.git.analyzer import GitAnalyzer
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
+
 
 class GitAnalysisStage(BasePipelineStage):
     async def _execute(self, context: PipelineContext) -> StageResult:
-        # Run GitAnalyzer on repository commit history
-        context.data["git_history"] = []
-        return StageResult(success=True, message="Analyzed git history successfully")
+        workspace = context.workspace_path
+        if not workspace or not os.path.isdir(workspace):
+            context.data["git_history"] = []
+            context.data["git_churn"] = {}
+            return StageResult(success=True, message="No workspace for git analysis")
+
+        git_dir = Path(workspace)
+        if not (git_dir / ".git").exists():
+            if (git_dir.parent / ".git").exists():
+                git_dir = git_dir.parent
+            else:
+                context.data["git_history"] = []
+                context.data["git_churn"] = {}
+                return StageResult(success=True, message="Workspace is not a git repository; skipped history")
+
+        try:
+            analyzer = GitAnalyzer(git_dir)
+            commits = analyzer.get_commits("HEAD", max_count=100)
+            files = context.data.get("files") or []
+            churn_map = analyzer.compute_file_churn(files[:50], days=90) if files else {}
+            context.data["git_history"] = commits
+            context.data["git_churn"] = churn_map
+            return StageResult(success=True, message=f"Analyzed {len(commits)} commits and {len(churn_map)} files")
+        except Exception as err:
+            context.data["git_history"] = []
+            context.data["git_churn"] = {}
+            return StageResult(success=True, message=f"Skipped git history: {err}")

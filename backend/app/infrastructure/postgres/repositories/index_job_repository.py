@@ -79,10 +79,12 @@ class IndexJobRepository(BaseRepository[IndexJob]):
             .where(IndexJob.id == job_id)
             .values(
                 status=JobStatus.COMPLETED,
+                progress=100,
+                current_stage="completed",
                 completed_at=datetime.now(timezone.utc),
                 symbols_extracted=symbols_extracted,
-                nodes_created=nodes_created,
-                edges_created=edges_created
+                graph_nodes_created=nodes_created,
+                graph_edges_created=edges_created
             )
         )
     

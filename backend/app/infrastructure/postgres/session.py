@@ -89,5 +89,16 @@ async def check_db_health() -> tuple[bool, float]:
 # Usage: async with AsyncSessionLocal() as session: ...
 class AsyncSessionLocal:
     """Context manager alias for get_session_factory()()."""
-    def __aenter__(self): return get_session_factory()().__aenter__()
-    def __aexit__(self, *a): return get_session_factory()().__aexit__(*a)
+    def __init__(self):
+        self._session: AsyncSession | None = None
+
+    async def __aenter__(self) -> AsyncSession:
+        self._session = get_session_factory()()
+        return await self._session.__aenter__()
+
+    async def __aexit__(self, *exc_info):
+        if self._session is not None:
+            session = self._session
+            self._session = None
+            return await session.__aexit__(*exc_info)
+        return None

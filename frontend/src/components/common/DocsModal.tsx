@@ -62,7 +62,7 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
             neo4j: { status: 'unknown', latency_ms: 0 },
             redis: { status: 'unknown', latency_ms: 0 }
           },
-          version: versionRes?.version || healthRes.version || '0.1.0',
+          version: versionRes?.version || healthRes.version || '1.0.0',
           repoCount: Array.isArray(repoRes) ? repoRes.length : 0
         });
       } else {
@@ -85,8 +85,23 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
   useEffect(() => {
     if (isOpen && activeTab === 'ws') {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const host = window.location.port === '5173' ? 'localhost:8000' : window.location.host;
-      const wsUrl = `${protocol}//${host}/api/v1/ws/live`;
+      const envWsUrl = (import.meta as any).env?.VITE_WS_URL?.replace(/\/+$/, '');
+      const token = (() => {
+        try {
+          return localStorage.getItem('token') || useAppStore.getState().token;
+        } catch {
+          return useAppStore.getState().token;
+        }
+      })();
+      const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+      let wsUrl = '';
+      if (envWsUrl) {
+        wsUrl = `${envWsUrl}/api/v1/ws/live${tokenParam}`;
+      } else {
+        const isDevPort = ['5173', '5174', '3000', '4173'].includes(window.location.port);
+        const host = isDevPort ? `${window.location.hostname}:8000` : window.location.host;
+        wsUrl = `${protocol}//${host}/api/v1/ws/live${tokenParam}`;
+      }
 
       setWsStatus('connecting');
       const ws = new WebSocket(wsUrl);

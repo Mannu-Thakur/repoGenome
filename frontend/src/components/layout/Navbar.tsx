@@ -13,7 +13,8 @@ import {
   Search,
   Bot,
   Plus,
-  FolderGit2
+  FolderGit2,
+  UserCircle2
 } from 'lucide-react';
 import useAppStore from '../../store/useAppStore';
 import { listRepositories } from '../../api/repos';
@@ -42,6 +43,7 @@ export const Navbar: React.FC = () => {
   const themeMode = useAppStore((state) => state.themeMode);
   const setThemeMode = useAppStore((state) => state.setThemeMode);
   const wsConnected = useAppStore((state) => state.wsConnected);
+  const token = useAppStore((state) => state.token);
 
   useEffect(() => {
     let isMounted = true;
@@ -90,7 +92,7 @@ export const Navbar: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const currentRepoName = activeRepository?.name || 'repoGenome/backend';
+  const currentRepoName = activeRepository?.name || 'Select Repository';
   const filteredRepos = repositories.filter(r => r.name.toLowerCase().includes(repoSearch.toLowerCase()));
 
   // Check if a background indexing job is actively running in progress
@@ -372,6 +374,17 @@ export const Navbar: React.FC = () => {
           >
             <Bot style={{ width: 14, height: 14, color: '#c084fc' }} />
             <span style={{ fontSize: 11 }}>AI</span>
+          </button>
+
+          {/* Quick Account & Settings Shortcut */}
+          <button
+            onClick={() => setActiveTab('settings')}
+            className="neo-btn hide-on-mobile"
+            title={token ? 'Account & Workspace Settings (Signed In)' : 'Sign In / Workspace Settings'}
+            aria-label="Account and Workspace Settings"
+          >
+            <UserCircle2 style={{ width: 14, height: 14, color: token ? '#34d399' : 'var(--text-secondary)' }} />
+            <span style={{ fontSize: 11 }}>{token ? 'Account' : 'Sign In'}</span>
           </button>
 
           {/* Documentation Trigger Button */}

@@ -9,6 +9,7 @@ class RepositoryCreate(BaseModel):
     project_id: Optional[uuid.UUID] = None
     source_type: Optional[SourceType] = SourceType.GITHUB
     source_url: Optional[str] = None
+    branch: Optional[str] = None
 
 class RepositoryStats(BaseModel):
     files: int

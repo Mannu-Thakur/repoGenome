@@ -3,9 +3,9 @@ from typing import Optional
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.models import User
-from app.core.exceptions import NotFoundException
-from app.core.security import get_password_hash, verify_password, create_access_token
-from app.schemas.auth import UserCreate, Token
+from app.core.config import settings
+from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token
+from app.schemas.auth import RegisterRequest, TokenResponse
 
 logger = structlog.get_logger(__name__)
 
@@ -13,13 +13,14 @@ class AuthService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def register_user(self, user_in: UserCreate) -> User:
+    async def register_user(self, user_in: RegisterRequest) -> User:
         logger.bind(email=user_in.email)
-        hashed_password = get_password_hash(user_in.password)
+        hashed_password = hash_password(user_in.password)
         user = User(
             id=uuid.uuid4(),
             email=user_in.email,
             hashed_password=hashed_password,
+            full_name=user_in.full_name,
             is_active=True
         )
         self.session.add(user)
@@ -33,12 +34,18 @@ class AuthService:
         stmt = select(User).where(User.email == email)
         result = await self.session.execute(stmt)
         user = result.scalars().first()
-        if not user:
+        if not user or not user.hashed_password:
             return None
         if not verify_password(password, user.hashed_password):
             return None
         return user
 
-    def create_token_for_user(self, user: User) -> Token:
-        access_token = create_access_token(data={"sub": str(user.id)})
-        return Token(access_token=access_token, token_type="bearer")
+    def create_token_for_user(self, user: User) -> TokenResponse:
+        access_token = create_access_token(subject=str(user.id))
+        refresh_token = create_refresh_token(subject=str(user.id))
+        return TokenResponse(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            token_type="bearer",
+            expires_in=settings.security.access_token_expire_minutes * 60,
+        )

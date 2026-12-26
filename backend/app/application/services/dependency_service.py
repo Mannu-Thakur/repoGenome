@@ -1,11 +1,14 @@
+import asyncio
+from collections import defaultdict
 import uuid
 from typing import List, Dict, Any, Optional
 import structlog
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from app.domain.models import RepositoryVersion, Dependency, APIEndpoint, Symbol
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.domain.models import RepositoryVersion, Dependency, ApiEndpoint, Symbol, FileRecord
 
 logger = structlog.get_logger(__name__)
+
 
 class DependencyService:
     def __init__(self, session: Optional[AsyncSession] = None):
@@ -15,105 +18,177 @@ class DependencyService:
         logger.info("Getting dependencies matrix", repository_id=str(repository_id))
         if not self.session:
             return []
-            
-        version_stmt = select(RepositoryVersion.id).where(RepositoryVersion.repository_id == repository_id).order_by(RepositoryVersion.created_at.desc())
-        v_result = await self.session.execute(version_stmt)
-        version_id = v_result.scalars().first()
+
+        version_stmt = (
+            select(RepositoryVersion.id)
+            .where(RepositoryVersion.repository_id == repository_id)
+            .order_by(RepositoryVersion.created_at.desc())
+        )
+        version_id = (await self.session.execute(version_stmt)).scalars().first()
         if not version_id:
             return []
 
-        # Query API Endpoints
-        api_stmt = select(APIEndpoint).where(APIEndpoint.repository_version_id == version_id)
-        api_endpoints = list((await self.session.execute(api_stmt)).scalars().all())
+        api_endpoints = list(
+            (await self.session.execute(select(ApiEndpoint).where(ApiEndpoint.repository_version_id == version_id)))
+            .scalars()
+            .all()
+        )
+        deps = list(
+            (await self.session.execute(select(Dependency).where(Dependency.repository_version_id == version_id)))
+            .scalars()
+            .all()
+        )
+
+        sym_ids = set()
+        for api in api_endpoints:
+            if api.handler_symbol_id:
+                sym_ids.add(api.handler_symbol_id)
+        for d in deps:
+            sym_ids.add(d.source_symbol_id)
+            sym_ids.add(d.target_symbol_id)
+
+        symbols_map: Dict[uuid.UUID, Symbol] = {}
+        files_map: Dict[uuid.UUID, str] = {}
+        if sym_ids:
+            sym_rows = list(
+                (await self.session.execute(select(Symbol).where(Symbol.id.in_(list(sym_ids)))))
+                .scalars()
+                .all()
+            )
+            symbols_map = {s.id: s for s in sym_rows}
+            file_ids = list({s.file_id for s in sym_rows if s.file_id})
+            if file_ids:
+                file_rows = list(
+                    (await self.session.execute(select(FileRecord).where(FileRecord.id.in_(file_ids))))
+                    .scalars()
+                    .all()
+                )
+                files_map = {f.id: f.path for f in file_rows}
+
+        outgoing_targets: Dict[uuid.UUID, List[Symbol]] = defaultdict(list)
+        for d in deps:
+            tgt = symbols_map.get(d.target_symbol_id)
+            if tgt:
+                outgoing_targets[d.source_symbol_id].append(tgt)
 
         if api_endpoints:
-            res = []
+            results: List[Dict[str, Any]] = []
             for api in api_endpoints:
-                res.append({
-                    "method": api.method,
-                    "path": api.path,
-                    "handler": f"Handler.{api.path.strip('/').replace('/', '_') or 'index'}",
-                    "services": ["RepositoryService", "GraphService", "AuditService"],
-                    "tables": ["repositories", "symbols", "dependencies"],
-                    "events": []
-                })
-            return res
+                handler_sym = symbols_map.get(api.handler_symbol_id) if api.handler_symbol_id else None
+                handler_name = (
+                    handler_sym.qualified_name
+                    if handler_sym
+                    else api.path.strip("/").replace("/", "_") or "index"
+                )
+                services: List[str] = []
+                tables: List[str] = []
+                events: List[str] = []
+                if handler_sym:
+                    for tgt in outgoing_targets.get(handler_sym.id, []):
+                        tgt_path = files_map.get(tgt.file_id, "").lower()
+                        tgt_name_lower = tgt.name.lower()
+                        if "model" in tgt_path or "table" in tgt_name_lower or "repository" in tgt_name_lower:
+                            if tgt.name not in tables:
+                                tables.append(tgt.name)
+                        elif "event" in tgt_path or "queue" in tgt_name_lower or "publish" in tgt_name_lower:
+                            if tgt.name not in events:
+                                events.append(tgt.name)
+                        else:
+                            if tgt.name not in services:
+                                services.append(tgt.name)
 
-        # Fallback to mapped Symbol dependencies
-        dep_stmt = select(Dependency).where(Dependency.repository_version_id == version_id).limit(50)
-        deps = list((await self.session.execute(dep_stmt)).scalars().all())
-        
-        sym_ids = list(set([d.source_symbol_id for d in deps] + [d.target_symbol_id for d in deps]))
-        symbols_map = {}
-        if sym_ids:
-            sym_stmt = select(Symbol).where(Symbol.id.in_(sym_ids))
-            symbols_map = {s.id: s.name for s in (await self.session.execute(sym_stmt)).scalars().all()}
+                results.append(
+                    {
+                        "method": api.method,
+                        "path": api.path,
+                        "handler": handler_name,
+                        "services": services[:8],
+                        "tables": tables[:8],
+                        "events": events[:8],
+                    }
+                )
+            return results
 
-        return [
-            {
-                "method": "GET",
-                "path": f"/api/v1/{symbols_map.get(d.target_symbol_id, 'resource').lower()}",
-                "handler": f"{symbols_map.get(d.source_symbol_id, 'Handler')}.process",
-                "services": [symbols_map.get(d.target_symbol_id, "ServiceLayer")],
-                "tables": ["symbols", "dependencies"],
-                "events": []
-            }
-            for d in deps
-        ]
+        # Fallback: derive matrix rows directly from real symbol dependencies
+        results = []
+        for d in deps[:50]:
+            src = symbols_map.get(d.source_symbol_id)
+            tgt = symbols_map.get(d.target_symbol_id)
+            if not src or not tgt:
+                continue
+            tgt_path = files_map.get(tgt.file_id, "").lower()
+            is_table = "model" in tgt_path or "schema" in tgt_path
+            results.append(
+                {
+                    "method": d.relationship_type or "DEPENDS_ON",
+                    "path": files_map.get(src.file_id, src.qualified_name),
+                    "handler": src.qualified_name,
+                    "services": [] if is_table else [tgt.name],
+                    "tables": [tgt.name] if is_table else [],
+                    "events": [],
+                }
+            )
+        return results
 
     async def get_cycles(self, repository_id: uuid.UUID) -> List[Dict[str, Any]]:
         logger.info("Getting cycles", repository_id=str(repository_id))
         if not self.session:
             return []
 
-        version_stmt = select(RepositoryVersion.id).where(RepositoryVersion.repository_id == repository_id).order_by(RepositoryVersion.created_at.desc())
-        v_result = await self.session.execute(version_stmt)
-        version_id = v_result.scalars().first()
+        version_stmt = (
+            select(RepositoryVersion.id)
+            .where(RepositoryVersion.repository_id == repository_id)
+            .order_by(RepositoryVersion.created_at.desc())
+        )
+        version_id = (await self.session.execute(version_stmt)).scalars().first()
         if not version_id:
             return []
 
-        dep_stmt = select(Dependency).where(Dependency.repository_version_id == version_id)
-        deps = list((await self.session.execute(dep_stmt)).scalars().all())
-
+        deps = list(
+            (await self.session.execute(select(Dependency).where(Dependency.repository_version_id == version_id)))
+            .scalars()
+            .all()
+        )
         if not deps:
             return []
 
-        sym_ids = list(set([d.source_symbol_id for d in deps] + [d.target_symbol_id for d in deps]))
-        sym_stmt = select(Symbol).where(Symbol.id.in_(sym_ids))
-        symbols_map = {str(s.id): s.name for s in (await self.session.execute(sym_stmt)).scalars().all()}
+        sym_ids = list({d.source_symbol_id for d in deps} | {d.target_symbol_id for d in deps})
+        symbols_map = {
+            str(s.id): s.name
+            for s in (await self.session.execute(select(Symbol).where(Symbol.id.in_(sym_ids)))).scalars().all()
+        }
 
         import networkx as nx
-        import asyncio
-        G = nx.DiGraph()
+
+        graph = nx.DiGraph()
         for d in deps:
             src = str(d.source_symbol_id)
             tgt = str(d.target_symbol_id)
             if src in symbols_map and tgt in symbols_map:
-                G.add_edge(src, tgt)
+                graph.add_edge(src, tgt)
 
-        def _compute_cycles(graph):
-            if graph.number_of_nodes() > 500:
-                # Truncate graph traversal to top nodes to prevent exponential recursion
-                sub_nodes = list(graph.nodes())[:500]
-                graph = graph.subgraph(sub_nodes)
+        def _compute_cycles(g):
+            if g.number_of_nodes() > 500:
+                sub_nodes = list(g.nodes())[:500]
+                g = g.subgraph(sub_nodes)
             detected = []
-            cycle_gen = nx.simple_cycles(graph)
-            for i, c in enumerate(cycle_gen):
+            for i, cycle in enumerate(nx.simple_cycles(g)):
                 if i >= 10:
                     break
-                names = [symbols_map.get(node_id, node_id) for node_id in c]
-                detected.append({
-                    "nodes": names,
-                    "length": len(c),
-                    "impact": "High coupling between components"
-                })
+                names = [symbols_map.get(node_id, node_id) for node_id in cycle]
+                detected.append(
+                    {
+                        "nodes": names,
+                        "length": len(cycle),
+                        "impact": "High coupling between components",
+                    }
+                )
             return detected
 
-        detected_cycles = []
+        detected_cycles: List[Dict[str, Any]] = []
         try:
-            detected_cycles = await asyncio.wait_for(asyncio.to_thread(_compute_cycles, G), timeout=3.0)
+            detected_cycles = await asyncio.wait_for(asyncio.to_thread(_compute_cycles, graph), timeout=3.0)
         except Exception as e:
             logger.warning("Cycle detection error or timeout", error=str(e))
 
         return detected_cycles
-

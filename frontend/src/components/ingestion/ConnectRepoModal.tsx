@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link2, UploadCloud, AlertCircle } from 'lucide-react';
 import useAppStore from '../../store/useAppStore';
-import { createRepository, listRepositories } from '../../api/repos';
+import { createRepository, uploadRepositoryArchive, listRepositories } from '../../api/repos';
 
 interface ConnectRepoModalProps {
   isOpen?: boolean;
@@ -43,11 +43,15 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
       : file ? file.name.replace('.zip', '') : 'uploaded-repo';
 
     try {
-      const newRepo = await createRepository({
-        name: repoName,
-        source_type: sourceType === 'github' ? 'github' : 'archive',
-        source_url: githubUrl || (file ? file.name : repoName)
-      });
+      const trimmedBranch = branch.trim() || undefined;
+      const newRepo = sourceType === 'zip' && file
+        ? await uploadRepositoryArchive(file, repoName, trimmedBranch)
+        : await createRepository({
+            name: repoName,
+            source_type: sourceType === 'github' ? 'github' : 'archive',
+            source_url: githubUrl || (file ? file.name : repoName),
+            branch: trimmedBranch
+          });
       if (newRepo) {
         setActiveRepository(newRepo);
         const updatedRepos = await listRepositories();

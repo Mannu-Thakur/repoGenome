@@ -1,7 +1,108 @@
+import uuid
+import networkx as nx
+from app.analysis.architecture.algorithms import ArchitectureAlgorithms
+from app.analysis.architecture.smell_detector import SmellDetector
+from app.analysis.risk.calculator import RiskCalculator
+from app.analysis.risk.policy import RiskPolicy
+from app.analysis.risk.rules import RiskRuleEngine
+from app.domain.enums import FindingType, RiskLevel
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
+
+
+def _map_finding_type(raw: str) -> FindingType:
+    low = (raw or "").lower().replace(" ", "_").replace("-", "_")
+    for member in FindingType:
+        if member.value == low:
+            return member
+    return FindingType.ARCHITECTURE_HOTSPOT
+
+
+def _map_risk_level(raw: str) -> RiskLevel:
+    low = (raw or "medium").lower()
+    if low == "critical":
+        return RiskLevel.CRITICAL
+    if low == "high":
+        return RiskLevel.HIGH
+    if low == "low":
+        return RiskLevel.LOW
+    return RiskLevel.MEDIUM
+
 
 class RiskAnalysisStage(BasePipelineStage):
     async def _execute(self, context: PipelineContext) -> StageResult:
-        # Run RiskCalculator and SmellDetector to write RiskFindings
-        context.data["risks"] = []
-        return StageResult(success=True, message="Analyzed risks successfully")
+        graph: nx.DiGraph = context.data.get("graph") or nx.DiGraph()
+        symbols: list[dict] = context.data.get("symbols") or []
+        git_churn: dict = context.data.get("git_churn") or {}
+        session = context.data.get("db_session")
+        version_id = context.repository_version_id
+
+        algos = ArchitectureAlgorithms(graph)
+        smells = SmellDetector(graph, algos).run_all() if graph.number_of_nodes() > 0 else []
+        calculator = RiskCalculator(RiskPolicy(), RiskRuleEngine())
+        fan_in = algos.compute_fan_in() if graph.number_of_nodes() > 0 else {}
+        fan_out = algos.compute_fan_out() if graph.number_of_nodes() > 0 else {}
+
+        findings: list[dict] = []
+        for smell in smells:
+            findings.append(
+                {
+                    "finding_type": _map_finding_type(smell.smell_type),
+                    "severity": _map_risk_level(smell.severity),
+                    "score": 75.0 if smell.severity.lower() == "high" else (45.0 if smell.severity.lower() == "medium" else 20.0),
+                    "target_type": "SYMBOL",
+                    "target_id": str(smell.node),
+                    "target_name": str(smell.node),
+                    "description": smell.description,
+                    "explanation": smell.description,
+                    "evidence": {"smell_type": smell.smell_type},
+                    "recommendations": [f"Refactor {smell.smell_type.lower()} to reduce coupling."],
+                }
+            )
+
+        for sym in symbols:
+            sid = str(sym["id"])
+            churn_obj = git_churn.get(sym["file_path"])
+            churn_score = float(getattr(churn_obj, "commit_count", 0)) if churn_obj else 0.0
+            summary = calculator.calculate_risk(
+                target_id=sym["file_path"],
+                target_type="SYMBOL",
+                metrics={
+                    "complexity": float(sym.get("complexity", 1)),
+                    "churn": churn_score,
+                    "fan_in": float(fan_in.get(sid, 0)),
+                    "fan_out": float(fan_out.get(sid, 0)),
+                    "test_coverage": 0.8,
+                },
+            )
+            if summary.findings:
+                findings.append(
+                    {
+                        "finding_type": _map_finding_type(summary.findings[0].finding_type),
+                        "severity": _map_risk_level(summary.findings[0].severity),
+                        "score": round(summary.overall_risk_score, 2),
+                        "target_type": "FILE",
+                        "target_id": sym["file_path"],
+                        "target_name": sym["name"],
+                        "description": summary.findings[0].description,
+                        "explanation": summary.explanations.details,
+                        "evidence": summary.explanations.factors,
+                        "recommendations": ["Decompose complex logic and review callers."],
+                    }
+                )
+
+        if session is not None and version_id and findings:
+            from app.domain.models import RiskFinding
+
+            version_uuid = uuid.UUID(str(version_id)) if not isinstance(version_id, uuid.UUID) else version_id
+            for f in findings:
+                session.add(
+                    RiskFinding(
+                        id=uuid.uuid4(),
+                        repository_version_id=version_uuid,
+                        **f,
+                    )
+                )
+            await session.flush()
+
+        context.data["risks"] = findings
+        return StageResult(success=True, message=f"Detected {len(findings)} risk findings")

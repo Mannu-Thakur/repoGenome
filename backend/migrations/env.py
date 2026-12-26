@@ -6,8 +6,10 @@ from app.core.config import settings
 from app.domain.models import *  # import all models
 from app.infrastructure.postgres.base import Base
 
+import os
 config = context.config
-config.set_main_option('sqlalchemy.url', settings.database.url)
+db_url = settings.database.url or os.environ.get('DATABASE_URL', '')
+config.set_main_option('sqlalchemy.url', db_url)
 
 target_metadata = Base.metadata
 
@@ -18,7 +20,7 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 async def run_async_migrations() -> None:
-    connectable = create_async_engine(settings.database.url)
+    connectable = create_async_engine(db_url)
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()

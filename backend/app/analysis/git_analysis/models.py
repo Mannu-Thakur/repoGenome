@@ -15,9 +15,13 @@ class ContributorInfo:
 class FileChurn:
     file_path: str
     commit_count: int
-    lines_added: int
-    lines_deleted: int
+    lines_added: int = 0
+    lines_deleted: int = 0
     authors: Set[str] = field(default_factory=set)
+    author_count: int = 0
+    primary_author: Optional[str] = None
+    primary_author_pct: float = 0.0
+    bug_fix_commit_count: int = 0
 
 @dataclass
 class CommitData:
@@ -27,6 +31,14 @@ class CommitData:
     message: str
     timestamp: datetime
     files_changed: List[str]
+    short_sha: str = ""
+    insertions: int = 0
+    deletions: int = 0
+    is_merge: bool = False
+
+    @property
+    def sha(self) -> str:
+        return self.commit_hash
 
 @dataclass
 class HotspotScore:

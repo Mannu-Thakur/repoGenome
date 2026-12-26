@@ -33,23 +33,24 @@ class RepositoryRepository(BaseRepository[Repository]):
     async def get_with_source(self, repo_id: UUID) -> tuple[Repository, RepositorySource | None] | None:
         result = await self.session.execute(
             select(Repository)
-            .options(joinedload(Repository.source))
+            .options(joinedload(Repository.sources))
             .where(Repository.id == repo_id)
             .where(Repository.deleted_at.is_(None))
         )
-        repo = result.scalar_one_or_none()
+        repo = result.unique().scalar_one_or_none()
         if not repo:
             return None
-        return repo, repo.source
+        source = repo.sources[0] if repo.sources else None
+        return repo, source
     
-    async def get_by_github_repo_id(self, github_repo_id: str) -> Repository | None:
+    async def get_by_source_url(self, source_url: str) -> Repository | None:
         result = await self.session.execute(
             select(Repository)
-            .join(Repository.source)
-            .where(RepositorySource.github_repo_id == github_repo_id)
+            .join(Repository.sources)
+            .where(RepositorySource.source_url == source_url)
             .where(Repository.deleted_at.is_(None))
         )
-        return result.scalar_one_or_none()
+        return result.scalars().first()
     
     async def soft_delete(self, repo_id: UUID) -> None:
         await self.session.execute(

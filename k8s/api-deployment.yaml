@@ -22,6 +22,20 @@ spec:
           envFrom:
             - configMapRef:
                 name: repogenome-config
+            - secretRef:
+                name: repogenome-secrets
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health/ready
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 15
           resources:
             limits:
               cpu: "1"

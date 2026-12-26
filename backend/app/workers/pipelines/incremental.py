@@ -1,47 +1,98 @@
+from typing import Any, Dict, Optional
 import structlog
-from typing import Dict, Any
 from app.workers.pipelines.state_machine import JobStateMachine
 from app.workers.pipelines.stages.base_stage import PipelineContext
-
-# Import necessary incremental stages
 from app.workers.pipelines.stages.normalize import NormalizeStage
+from app.workers.pipelines.stages.language_detect import LanguageDetectStage
 from app.workers.pipelines.stages.parse import ParseStage
+from app.workers.pipelines.stages.symbol_extraction import SymbolExtractionStage
+from app.workers.pipelines.stages.call_analysis import CallAnalysisStage
 from app.workers.pipelines.stages.graph_build import GraphBuildStage
 from app.workers.pipelines.stages.risk_analysis import RiskAnalysisStage
 from app.workers.pipelines.stages.embedding import EmbeddingStage
 
 logger = structlog.get_logger(__name__)
 
+
 class IncrementalPipeline:
     def __init__(self):
         self.state_machine = JobStateMachine()
         self.stages = [
-            NormalizeStage(), # Identify changed files
-            ParseStage(), # Re-parse only changed files
-            GraphBuildStage(), # Update affected nodes in Neo4j
-            RiskAnalysisStage(), # Re-evaluate risk
-            EmbeddingStage() # Re-embed changed chunks
+            NormalizeStage(),
+            LanguageDetectStage(),
+            ParseStage(),
+            SymbolExtractionStage(),
+            CallAnalysisStage(),
+            GraphBuildStage(),
+            RiskAnalysisStage(),
+            EmbeddingStage(),
         ]
 
-    async def execute(self, payload: Dict[str, Any]) -> None:
-        # In reality we'd get a proper job_id
-        job_id = payload.get("id", "incremental_job")
+    async def execute(
+        self,
+        payload: Dict[str, Any],
+        workspace_path: Optional[str] = None,
+        repository_id: Optional[str] = None,
+        repository_version_id: Optional[str] = None,
+        db_session: Any = None,
+        neo4j_driver: Any = None,
+    ) -> PipelineContext:
+        job_id = str(payload.get("id", "incremental_job"))
         logger.bind(job_id=job_id).info("Starting IncrementalPipeline")
-        
-        await self.state_machine.transition(job_id, "IN_PROGRESS", progress=0, message="Incremental pipeline started")
-        
-        context = PipelineContext(job_id=job_id, data={"webhook_payload": payload})
+
+        await self.state_machine.transition(
+            job_id, "IN_PROGRESS", progress=0, message="Incremental pipeline started", db_session=db_session
+        )
+
+        initial_data: Dict[str, Any] = {"webhook_payload": payload}
+        if repository_id:
+            initial_data["repository_id"] = repository_id
+        if db_session is not None:
+            initial_data["db_session"] = db_session
+        if neo4j_driver is not None:
+            initial_data["neo4j_driver"] = neo4j_driver
+
+        context = PipelineContext(
+            job_id=job_id,
+            workspace_path=workspace_path or payload.get("workspace_path"),
+            repository_version_id=repository_version_id,
+            data=initial_data,
+        )
         total_stages = len(self.stages)
-        
+
         for i, stage in enumerate(self.stages):
             progress = int(((i + 1) / total_stages) * 100)
-            await self.state_machine.transition(job_id, "IN_PROGRESS", progress=progress, message=f"Executing {stage.name}")
-            
+            await self.state_machine.transition(
+                job_id, "IN_PROGRESS", progress=progress, message=f"Executing {stage.name}", db_session=db_session
+            )
+
             result = await stage.execute(context)
             if not result.success:
-                logger.bind(job_id=job_id, stage=stage.name).error(f"Stage failed: {result.message}", exc_info=result.error)
-                await self.state_machine.transition(job_id, "FAILED", progress=progress, message=f"Stage {stage.name} failed: {result.message}")
-                return
-                
-        await self.state_machine.transition(job_id, "COMPLETED", progress=100, message="Incremental pipeline completed successfully")
+                logger.bind(job_id=job_id, stage=stage.name).error(
+                    f"Stage failed: {result.message}", exc_info=result.error
+                )
+                await self.state_machine.transition(
+                    job_id,
+                    "FAILED",
+                    progress=progress,
+                    message=f"Stage {stage.name} failed: {result.message}",
+                    db_session=db_session,
+                )
+                return context
+
+        if db_session is not None:
+            await db_session.commit()
+
+        await self.state_machine.transition(
+            job_id,
+            "COMPLETED",
+            progress=100,
+            message="Incremental pipeline completed successfully",
+            files_processed=len(context.data.get("files") or []),
+            symbols_extracted=len(context.data.get("symbols") or []),
+            nodes_created=int(context.data.get("nodes_created", 0)),
+            edges_created=int(context.data.get("edges_created", 0)),
+            db_session=db_session,
+        )
         logger.bind(job_id=job_id).info("IncrementalPipeline completed successfully")
+        return context

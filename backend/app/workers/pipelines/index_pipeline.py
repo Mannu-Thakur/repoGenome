@@ -1,3 +1,4 @@
+from typing import Any, Optional
 import structlog
 from app.workers.pipelines.state_machine import JobStateMachine
 from app.workers.pipelines.stages.base_stage import PipelineContext
@@ -20,6 +21,7 @@ from app.workers.pipelines.stages.finalization import FinalizationStage
 
 logger = structlog.get_logger(__name__)
 
+
 class IndexPipeline:
     def __init__(self):
         self.state_machine = JobStateMachine()
@@ -39,24 +41,63 @@ class IndexPipeline:
             GraphBuildStage(),
             RiskAnalysisStage(),
             EmbeddingStage(),
-            FinalizationStage()
+            FinalizationStage(),
         ]
 
-    async def execute(self, job_id: str) -> None:
+    async def execute(
+        self,
+        job_id: str,
+        workspace_path: Optional[str] = None,
+        repository_id: Optional[str] = None,
+        repository_version_id: Optional[str] = None,
+        db_session: Any = None,
+        neo4j_driver: Any = None,
+    ) -> PipelineContext:
         logger.bind(job_id=job_id).info("Starting IndexPipeline")
-        await self.state_machine.transition(job_id, "IN_PROGRESS", progress=0, message="Pipeline started")
-        
-        context = PipelineContext(job_id=job_id)
+        await self.state_machine.transition(
+            job_id, "IN_PROGRESS", progress=0, message="Pipeline started", db_session=db_session
+        )
+
+        initial_data = {}
+        if repository_id:
+            initial_data["repository_id"] = repository_id
+        if db_session is not None:
+            initial_data["db_session"] = db_session
+        if neo4j_driver is not None:
+            initial_data["neo4j_driver"] = neo4j_driver
+
+        context = PipelineContext(
+            job_id=job_id,
+            workspace_path=workspace_path,
+            repository_version_id=repository_version_id,
+            data=initial_data,
+        )
         total_stages = len(self.stages)
-        
+
         for i, stage in enumerate(self.stages):
             progress = int(((i + 1) / total_stages) * 100)
-            await self.state_machine.transition(job_id, "IN_PROGRESS", progress=progress, message=f"Executing {stage.name}")
-            
+            await self.state_machine.transition(
+                job_id,
+                "IN_PROGRESS",
+                progress=progress,
+                message=f"Executing {stage.name}",
+                db_session=db_session,
+            )
+
             result = await stage.execute(context)
             if not result.success:
-                logger.bind(job_id=job_id, stage=stage.name).error(f"Stage failed: {result.message}", exc_info=result.error)
-                await self.state_machine.transition(job_id, "FAILED", progress=progress, message=f"Stage {stage.name} failed: {result.message}")
-                return
-                
+                logger.bind(job_id=job_id, stage=stage.name).error(
+                    f"Stage failed: {result.message}",
+                    exc_info=result.error,
+                )
+                await self.state_machine.transition(
+                    job_id,
+                    "FAILED",
+                    progress=progress,
+                    message=f"Stage {stage.name} failed: {result.message}",
+                    db_session=db_session,
+                )
+                return context
+
         logger.bind(job_id=job_id).info("IndexPipeline completed successfully")
+        return context

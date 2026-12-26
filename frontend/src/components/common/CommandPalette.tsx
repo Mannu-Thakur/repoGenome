@@ -89,7 +89,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       title: 'Ripple Impact Analyzer',
       description: 'Simulate blast radius and downstream dependency impact of changes',
       icon: <Zap style={{ width: 16, height: 16, color: '#f59e0b' }} />,
-      action: () => { setActiveTab('impact-analyzer'); onClose(); },
+      action: () => { setActiveTab('impact-analysis'); onClose(); },
       badge: 'Tab'
     },
     {
@@ -107,7 +107,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       title: 'Architectural Risks & Smells',
       description: 'Inspect structural coupling, circular dependencies, and high-risk nodes',
       icon: <AlertTriangle style={{ width: 16, height: 16, color: '#f43f5e' }} />,
-      action: () => { setActiveTab('architectural-risks'); onClose(); },
+      action: () => { setActiveTab('risk-analysis'); onClose(); },
       badge: 'Tab'
     },
     {
@@ -117,6 +117,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       description: 'Connect new codebases or switch active analyzed repository',
       icon: <FolderGit2 style={{ width: 16, height: 16, color: '#60a5fa' }} />,
       action: () => { setActiveTab('repositories'); onClose(); },
+      badge: 'Tab'
+    },
+    {
+      id: 'nav-code-intel',
+      category: 'Navigation',
+      title: 'Symbols, History & Audit',
+      description: 'Search indexed AST symbols, browse git commits, and inspect audit events',
+      icon: <GitBranch style={{ width: 16, height: 16, color: '#22d3ee' }} />,
+      action: () => { setActiveTab('code-intel'); onClose(); },
+      badge: 'Tab'
+    },
+    {
+      id: 'nav-settings',
+      category: 'Navigation',
+      title: 'Account & Workspace Settings',
+      description: 'Manage authentication, profile, API keys, and organizations',
+      icon: <Server style={{ width: 16, height: 16, color: '#94a3b8' }} />,
+      action: () => { setActiveTab('settings'); onClose(); },
       badge: 'Tab'
     },
     {

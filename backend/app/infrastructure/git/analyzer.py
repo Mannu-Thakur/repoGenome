@@ -14,7 +14,7 @@ class GitAnalyzer:
         commits = []
         for commit in self.repo.iter_commits(branch, max_count=max_count):
             commits.append(CommitData(
-                sha=commit.hexsha,
+                commit_hash=commit.hexsha,
                 short_sha=commit.hexsha[:7],
                 author_email=commit.author.email,
                 author_name=commit.author.name,
@@ -56,7 +56,7 @@ class GitAnalyzer:
                         if authors else 0.0
                     ),
                     bug_fix_commit_count=bug_fixes,
-                    authors=dict(authors),
+                    authors=set(authors.keys()),
                 )
             except Exception:
                 churn_map[path] = FileChurn(file_path=path, commit_count=0, author_count=0)

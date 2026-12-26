@@ -7,7 +7,13 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   const headers = new Headers(options.headers);
   const method = (options.method || 'GET').toUpperCase();
 
-  if (method !== 'GET' && method !== 'HEAD' && method !== 'DELETE' && !headers.has('Content-Type')) {
+  if (
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    method !== 'DELETE' &&
+    !(options.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
     headers.set('Content-Type', 'application/json');
   }
 

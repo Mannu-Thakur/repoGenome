@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   api:
     build:
@@ -24,6 +22,8 @@ services:
         condition: service_healthy
     volumes:
       - ./app:/app/app
+      - ./migrations:/app/migrations
+      - workspaces:/tmp/repogenome-workspaces
     restart: unless-stopped
 
   worker-index:
@@ -34,6 +34,8 @@ services:
     command: celery -A app.workers.worker worker --loglevel=info --queues=index --concurrency=4
     env_file:
       - .env
+    volumes:
+      - workspaces:/tmp/repogenome-workspaces
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,6 +53,8 @@ services:
     command: celery -A app.workers.worker worker --loglevel=info --queues=ai --concurrency=2
     env_file:
       - .env
+    volumes:
+      - workspaces:/tmp/repogenome-workspaces
     depends_on:
       postgres:
         condition: service_healthy
@@ -68,6 +72,8 @@ services:
     command: celery -A app.workers.worker worker --loglevel=info --queues=webhook --concurrency=4
     env_file:
       - .env
+    volumes:
+      - workspaces:/tmp/repogenome-workspaces
     depends_on:
       postgres:
         condition: service_healthy
@@ -149,3 +155,4 @@ volumes:
   redisdata:
   neo4jdata:
   grafanavolume:
+  workspaces:

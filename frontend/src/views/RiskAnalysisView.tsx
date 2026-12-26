@@ -5,8 +5,16 @@ import ChurnComplexityChart from '../components/risks/ChurnComplexityChart';
 import RiskHotspotCard from '../components/risks/RiskHotspotCard';
 import useAppStore from '../store/useAppStore';
 import { getRisks } from '../api/risks';
+import { getCycles } from '../api/graph';
+import { getHotspots, GitHotspotItem } from '../api/git';
 import { listRepositories } from '../api/repos';
-import { AlertOctagon, RefreshCw, Flame, Download } from 'lucide-react';
+import { AlertOctagon, RefreshCw, Flame, Download, GitCommit, AlertCircle } from 'lucide-react';
+
+interface DependencyCycle {
+  nodes: string[];
+  length: number;
+  impact: string;
+}
 
 const RiskAnalysisView: React.FC = () => {
   const activeRepository = useAppStore((state) => state.activeRepository);
@@ -17,26 +25,32 @@ const RiskAnalysisView: React.FC = () => {
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [risks, setRisks] = useState<any[]>([]);
+  const [cycles, setCycles] = useState<DependencyCycle[]>([]);
+  const [hotspots, setHotspots] = useState<GitHotspotItem[]>([]);
   const [totalFindings, setTotalFindings] = useState<string>('0');
   const [godClassesCount, setGodClassesCount] = useState<string>('0');
   const [cyclesCount, setCyclesCount] = useState<string>('0');
   const [subtitle, setSubtitle] = useState<string>('0 Critical, 0 High');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleExportCSV = () => {
     if (risks.length === 0) return;
-    const headers = ['Title', 'Severity', 'Finding Type', 'Target Component', 'Explanation', 'Recommendations'];
+    const headers = ['Title', 'Severity', 'Finding Type', 'Score', 'Target Component', 'Explanation', 'Recommendations'];
     const csvLines = [headers.join(',')];
 
-    risks.forEach(r => {
-      const escapeCsv = (val: any) => `"${(String(val ?? '')).replace(/"/g, '""')}"`;
-      csvLines.push([
-        escapeCsv(r.title),
-        escapeCsv(r.severity),
-        escapeCsv(r.type),
-        escapeCsv(r.target),
-        escapeCsv(r.explanation),
-        escapeCsv((r.recommendations || []).join('; '))
-      ].join(','));
+    risks.forEach((r) => {
+      const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      csvLines.push(
+        [
+          escapeCsv(r.title),
+          escapeCsv(r.severity),
+          escapeCsv(r.type),
+          escapeCsv(r.score ?? 0),
+          escapeCsv(r.target),
+          escapeCsv(r.explanation),
+          escapeCsv((r.recommendations || []).join('; '))
+        ].join(',')
+      );
     });
 
     const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -68,38 +82,62 @@ const RiskAnalysisView: React.FC = () => {
     let isMounted = true;
     if (!activeRepository?.id) return;
 
-    getRisks(activeRepository.id)
-      .then((data: any) => {
-        if (isMounted && Array.isArray(data)) {
-          const mapped = data.map((r: any) => ({
-            id: r.id || String(Math.random()),
-            title: r.title || r.description || 'Architectural Risk Detected',
-            severity: (r.severity || r.level || 'MEDIUM').toUpperCase(),
-            type: r.type || r.finding_type || 'Architectural Risk',
-            target: r.target || r.target_name || 'src/',
-            explanation: r.explanation || r.description || '',
-            evidence: r.evidence || {},
-            recommendations: Array.isArray(r.recommendations) ? r.recommendations : [r.recommendation || 'Refactor component']
-          }));
-          setRisks(mapped);
-          setTotalFindings(String(mapped.length));
-          setRiskCount(mapped.length);
+    setErrorMsg(null);
+    Promise.all([
+      getRisks(activeRepository.id),
+      getCycles(activeRepository.id).catch(() => []),
+      getHotspots(activeRepository.id).catch(() => [])
+    ])
+      .then(([riskData, cycleData, hotspotData]: any[]) => {
+        if (!isMounted) return;
 
-          const criticals = mapped.filter(m => m.severity === 'CRITICAL').length;
-          const highs = mapped.filter(m => m.severity === 'HIGH').length;
-          setSubtitle(`${criticals} Critical, ${highs} High`);
+        const mapped = Array.isArray(riskData)
+          ? riskData.map((r: any) => ({
+              id: r.id || String(Math.random()),
+              title: r.title || r.description || 'Architectural Risk Detected',
+              severity: (r.severity || r.level || 'MEDIUM').toUpperCase(),
+              type: r.type || r.finding_type || 'Architectural Risk',
+              score: typeof r.score === 'number' ? r.score : 0,
+              target: r.target || r.target_name || 'src/',
+              explanation: r.explanation || r.description || '',
+              evidence: r.evidence || {},
+              recommendations: Array.isArray(r.recommendations)
+                ? r.recommendations
+                : [r.recommendation || 'Refactor component']
+            }))
+          : [];
 
-          const godCount = mapped.filter(m => String(m.type).toLowerCase().includes('god') || String(m.type).toLowerCase().includes('excessive') || String(m.title).toLowerCase().includes('god')).length;
-          const cycleCount = mapped.filter(m => String(m.type).toLowerCase().includes('circular') || String(m.type).toLowerCase().includes('cycle') || String(m.title).toLowerCase().includes('cycle')).length;
+        const safeCycles: DependencyCycle[] = Array.isArray(cycleData) ? cycleData : [];
+        const safeHotspots: GitHotspotItem[] = Array.isArray(hotspotData) ? hotspotData : [];
 
-          setGodClassesCount(String(godCount));
-          setCyclesCount(String(cycleCount));
-        }
+        setRisks(mapped);
+        setCycles(safeCycles);
+        setHotspots(safeHotspots);
+        setTotalFindings(String(mapped.length));
+        setRiskCount(mapped.length);
+
+        const criticals = mapped.filter((m) => m.severity === 'CRITICAL').length;
+        const highs = mapped.filter((m) => m.severity === 'HIGH').length;
+        setSubtitle(`${criticals} Critical, ${highs} High`);
+
+        const godCount = mapped.filter(
+          (m) =>
+            String(m.type).toLowerCase().includes('god') ||
+            String(m.type).toLowerCase().includes('excessive') ||
+            String(m.title).toLowerCase().includes('god')
+        ).length;
+
+        setGodClassesCount(String(godCount));
+        setCyclesCount(String(safeCycles.length));
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (isMounted) setErrorMsg(err?.message || 'Failed to load risk analysis data.');
+      });
 
-    return () => { isMounted = false; };
-  }, [activeRepository?.id]);
+    return () => {
+      isMounted = false;
+    };
+  }, [activeRepository?.id, setRiskCount]);
 
   const filteredRisks = risks.filter((r) => {
     const normSeverity = (r.severity || '').toLowerCase().replace(/_/g, ' ');
@@ -113,6 +151,16 @@ const RiskAnalysisView: React.FC = () => {
     return matchesSeverity && matchesType;
   });
 
+  const chartData = risks.map((r) => {
+    const targetLower = String(r.target || '').toLowerCase();
+    const matchedHotspot = hotspots.find((h) => h.file_path.toLowerCase().endsWith(targetLower) || targetLower.endsWith(h.file_path.toLowerCase()));
+    return {
+      path: r.target || r.title || 'Unknown Component',
+      churn: matchedHotspot ? matchedHotspot.commit_count : Math.round((r.evidence?.lines || r.score || 20) * 0.25),
+      complexity: Math.round(r.score || r.evidence?.lines || 0)
+    };
+  });
+
   return (
     <div className="flex flex-col gap-6 animate-fade-in" style={{ width: '100%', maxWidth: 1280, margin: '0 auto' }}>
       {/* Header */}
@@ -120,11 +168,11 @@ const RiskAnalysisView: React.FC = () => {
         <div>
           <h1 className="section-title">Architectural Risk & Health</h1>
           <p style={{ fontSize: 13, color: 'var(--text-tertiary)', marginTop: 4 }}>
-            Identify and prioritize high-risk components, God classes, and architectural debt
+            Identify and prioritize high-risk components, God classes, circular dependencies, and churn hotspots
           </p>
         </div>
-        <button 
-          className="btn-primary" 
+        <button
+          className="btn-primary"
           onClick={handleExportCSV}
           disabled={risks.length === 0}
           style={{ opacity: risks.length === 0 ? 0.6 : 1, cursor: risks.length === 0 ? 'not-allowed' : 'pointer' }}
@@ -133,6 +181,13 @@ const RiskAnalysisView: React.FC = () => {
           Export CSV
         </button>
       </div>
+
+      {errorMsg && (
+        <div className="glass-card" style={{ padding: '12px 16px', borderColor: 'rgba(244, 63, 94, 0.35)', color: '#fb7185', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <AlertCircle style={{ width: 16, height: 16, flexShrink: 0 }} />
+          <span>{errorMsg}</span>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="glass-card" style={{ padding: 16, position: 'relative', zIndex: 50 }}>
@@ -147,40 +202,39 @@ const RiskAnalysisView: React.FC = () => {
       <div className="responsive-grid-12">
         {/* Left Stats Column */}
         <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <StatCard 
-            title="Total Findings" 
-            value={totalFindings} 
-            subtitle={subtitle} 
-            icon={AlertOctagon} 
-            accentColor="red" 
-            onClick={() => { setSelectedSeverity('ALL'); setSelectedType('ALL'); }}
+          <StatCard
+            title="Total Findings"
+            value={totalFindings}
+            subtitle={subtitle}
+            icon={AlertOctagon}
+            accentColor="red"
+            onClick={() => {
+              setSelectedSeverity('ALL');
+              setSelectedType('ALL');
+            }}
           />
-          <StatCard 
-            title="God Classes" 
-            value={godClassesCount} 
-            subtitle="Avg lines > 200" 
-            icon={Flame} 
-            accentColor="yellow" 
+          <StatCard
+            title="God Classes"
+            value={godClassesCount}
+            subtitle="Avg lines > 200"
+            icon={Flame}
+            accentColor="yellow"
             onClick={() => setSelectedType('God Class')}
           />
-          <StatCard 
-            title="Circular Dependencies" 
-            value={cyclesCount} 
-            subtitle="SCC cycles detected" 
-            icon={RefreshCw} 
-            accentColor="indigo" 
+          <StatCard
+            title="Circular Dependencies"
+            value={cyclesCount}
+            subtitle="Graph cycles detected"
+            icon={RefreshCw}
+            accentColor="indigo"
             onClick={() => setSelectedType('Circular Dependency')}
           />
         </div>
 
         {/* Right Churn Chart Column */}
         <div style={{ gridColumn: 'span 8' }}>
-          <ChurnComplexityChart 
-            data={risks.map(r => ({
-              path: r.target || r.title || 'Unknown Component',
-              churn: Math.round((r.evidence?.lines || r.score || 50) * 0.8),
-              complexity: Math.round(r.score || 45)
-            }))}
+          <ChurnComplexityChart
+            data={chartData}
             onPointClick={(file) => {
               useAppStore.getState().setSelectedImpactTarget(file.path);
               useAppStore.getState().setActiveTab('impact-analysis');
@@ -188,6 +242,77 @@ const RiskAnalysisView: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Circular Dependencies Section */}
+      {cycles.length > 0 && (
+        <div className="glass-card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <RefreshCw style={{ width: 16, height: 16, color: '#818cf8' }} />
+            Detected Circular Dependencies ({cycles.length})
+          </h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {cycles.map((cycle, idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'rgba(129, 140, 248, 0.08)',
+                  border: '1px solid rgba(129, 140, 248, 0.25)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap'
+                }}
+              >
+                <code style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                  {cycle.nodes.join(' → ')} → {cycle.nodes[0]}
+                </code>
+                <span className="badge badge-info" style={{ fontSize: 10 }}>
+                  length {cycle.length}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Git Churn Hotspots Section */}
+      {hotspots.length > 0 && (
+        <div className="glass-card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <GitCommit style={{ width: 16, height: 16, color: '#fbbf24' }} />
+            Git Churn Hotspots (Last 90 Days)
+          </h2>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="glass-table">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Commits</th>
+                  <th>Bug Fixes</th>
+                  <th>Authors</th>
+                  <th>Primary Author</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hotspots.slice(0, 10).map((h) => (
+                  <tr key={h.file_path}>
+                    <td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: 'var(--text-primary)' }}>{h.file_path}</td>
+                    <td>{h.commit_count}</td>
+                    <td>{h.bug_fix_commit_count}</td>
+                    <td>{h.author_count}</td>
+                    <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {h.primary_author || 'Unknown'} ({h.primary_author_pct}%)
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Hotspots Section */}
       <div>

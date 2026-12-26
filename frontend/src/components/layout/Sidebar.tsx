@@ -1,5 +1,5 @@
 import React from 'react';
-import { Network, AlertTriangle, Sparkles, Database, FolderGit2, Activity } from 'lucide-react';
+import { Network, AlertTriangle, Sparkles, Database, FolderGit2, Activity, Settings, GitCommit } from 'lucide-react';
 import useAppStore from '../../store/useAppStore';
 
 export const Sidebar: React.FC = () => {
@@ -29,6 +29,13 @@ export const Sidebar: React.FC = () => {
       items: [
         { id: 'ai-assistant', label: 'AI Assistant', icon: Sparkles },
         { id: 'api-matrix', label: 'API & Data Matrix', icon: Database },
+        { id: 'code-intel', label: 'Symbols & History', icon: GitCommit },
+      ]
+    },
+    {
+      title: 'Workspace',
+      items: [
+        { id: 'settings', label: 'Account & Settings', icon: Settings },
       ]
     }
   ];

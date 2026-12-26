@@ -1,7 +1,83 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, FileCode2, Cpu, GitGraph, ShieldAlert, Trash2, AlertTriangle, X, ExternalLink } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Plus,
+  FileCode2,
+  Cpu,
+  GitGraph,
+  ShieldAlert,
+  Trash2,
+  AlertTriangle,
+  X,
+  ExternalLink,
+  RefreshCw,
+  History,
+  Ban
+} from 'lucide-react';
 import useAppStore from '../store/useAppStore';
 import { listRepositories, deleteRepository } from '../api/repos';
+import { triggerIndex, listIndexes, getJob, cancelJob, BackendIndexJob } from '../api/indexes';
+import { PipelineProgress, PipelineStage, PipelineStatus } from '../components/ingestion/PipelineProgress';
+
+const mapRepoToDisplay = (r: any) => ({
+  id: r.id,
+  name: r.name,
+  url: r.url || r.source_url || '',
+  status: r.stats && r.stats.symbols > 0 ? 'Indexed' : 'Connected',
+  statusType: 'success',
+  date: (() => {
+    const raw = r.created_at || r.createdAt;
+    if (!raw) return 'Recently';
+    const parsed = new Date(raw);
+    return !isNaN(parsed.getTime()) ? parsed.toLocaleDateString() : 'Recently';
+  })(),
+  commit: r.branch || 'main',
+  hash: r.id ? String(r.id).slice(0, 7) : 'head',
+  stats: r.stats || { files: 0, symbols: 0, apis: 0, risks: 0 }
+});
+
+const buildStagesFromJob = (job: BackendIndexJob | null): PipelineStage[] => {
+  const status = (job?.status || 'queued').toLowerCase();
+  const progress = job?.progress ?? 0;
+
+  const toStageStatus = (doneAt: number, activeStates: string[]): PipelineStatus => {
+    if (status === 'completed') return 'COMPLETED';
+    if (status === 'failed' || status === 'cancelled') {
+      if (progress >= doneAt) return 'COMPLETED';
+      return 'FAILED';
+    }
+    if (activeStates.includes(status)) return 'RUNNING';
+    if (progress >= doneAt) return 'COMPLETED';
+    return 'PENDING';
+  };
+
+  return [
+    {
+      id: 'clone',
+      name: 'Source Preparation & Clone',
+      status: toStageStatus(25, ['queued', 'cloning']),
+      progress: status === 'cloning' ? Math.min(100, progress * 3) : undefined,
+      detail: status === 'cloning' ? 'Cloning or locating repository source...' : undefined
+    },
+    {
+      id: 'parse',
+      name: 'AST Parsing & Symbol Extraction',
+      status: toStageStatus(80, ['parsing', 'analyzing', 'building_graph', 'analyzing_risks']),
+      progress: status === 'parsing' ? Math.min(100, progress) : undefined,
+      detail: job?.files_processed ? `${job.files_processed} files processed` : undefined
+    },
+    {
+      id: 'finalize',
+      name: 'Graph Persistence & Finalization',
+      status: toStageStatus(100, ['building_index']),
+      detail: job?.symbols_extracted ? `${job.symbols_extracted} symbols, ${job.graph_edges_created || 0} edges` : undefined
+    }
+  ];
+};
+
+const isJobActive = (status?: string) =>
+  ['queued', 'cloning', 'parsing', 'analyzing', 'building_graph', 'analyzing_risks', 'building_index'].includes(
+    (status || '').toLowerCase()
+  );
 
 const RepositoriesView: React.FC = () => {
   const setIsConnectModalOpen = useAppStore((state) => state.setIsConnectModalOpen);
@@ -9,68 +85,141 @@ const RepositoriesView: React.FC = () => {
   const setActiveRepository = useAppStore((state) => state.setActiveRepository);
   const setRepositories = useAppStore((state) => state.setRepositories);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const setActiveJob = useAppStore((state) => state.setActiveJob);
 
   const [repoList, setRepoList] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<'all' | 'indexed' | 'connected'>('all');
 
-  // Disconnect Modal State
   const [repoToDelete, setRepoToDelete] = useState<any | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
-    listRepositories()
-      .then((data) => {
-        if (isMounted && Array.isArray(data)) {
-          const mapped = data.map((r: any) => ({
-            id: r.id,
-            name: r.name,
-            url: r.url || r.source_url || '',
-            status: (r.stats && r.stats.symbols > 0) ? 'Indexed' : 'Connected',
-            statusType: 'success',
-            date: (() => {
-              const raw = r.created_at || r.createdAt;
-              if (!raw) return 'Recently';
-              const parsed = new Date(raw);
-              return !isNaN(parsed.getTime()) ? parsed.toLocaleDateString() : 'Recently';
-            })(),
-            commit: 'main',
-            hash: r.id ? String(r.id).slice(0, 7) : 'head',
-            stats: r.stats || { files: 0, symbols: 0, apis: 0, risks: 0 }
-          }));
-          setRepoList(mapped);
-          setRepositories(data);
-          if (!activeRepository && data.length > 0) {
-            setActiveRepository(data[0]);
-          }
+  // Indexing Jobs Modal State
+  const [jobsRepo, setJobsRepo] = useState<any | null>(null);
+  const [jobs, setJobs] = useState<BackendIndexJob[]>([]);
+  const [jobsLoading, setJobsLoading] = useState(false);
+  const [reindexingId, setReindexingId] = useState<string | null>(null);
+
+  const showFeedback = (text: string, type: 'success' | 'error' = 'success') => {
+    setFeedbackMsg({ text, type });
+    setTimeout(() => setFeedbackMsg(null), 4500);
+  };
+
+  const refreshRepositories = useCallback(async () => {
+    try {
+      const data = await listRepositories();
+      if (Array.isArray(data)) {
+        setRepoList(data.map(mapRepoToDisplay));
+        setRepositories(data);
+        setLoadError(null);
+        if (!useAppStore.getState().activeRepository && data.length > 0) {
+          setActiveRepository(data[0]);
         }
-      })
-      .catch(() => {
-        if (isMounted) setRepoList([]);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-    return () => { isMounted = false; };
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load repositories from the backend.');
+      setRepoList([]);
+    } finally {
+      setLoading(false);
+    }
   }, [setRepositories, setActiveRepository]);
 
-  const handleSelectRepo = (repo: any) => {
-    // Look up the full raw API object from the store first; fall back to the mapped display object
-    const rawRepo = useAppStore.getState().repositories.find((r) => r.id === repo.id) || {
+  useEffect(() => {
+    setLoading(true);
+    refreshRepositories();
+  }, [refreshRepositories]);
+
+  // Poll active jobs while modal is open
+  useEffect(() => {
+    if (!jobsRepo?.id) return;
+    const latest = jobs[0];
+    if (!latest || !isJobActive(latest.status)) return;
+
+    const timer = setInterval(async () => {
+      try {
+        const updated = await getJob(latest.job_id);
+        setJobs((prev) => prev.map((j) => (j.job_id === updated.job_id ? updated : j)));
+        setActiveJob({
+          id: updated.job_id,
+          repo_id: updated.repository_id,
+          status: updated.status.toUpperCase(),
+          progress: updated.progress,
+          current_step: updated.current_stage || updated.status
+        });
+        if (!isJobActive(updated.status)) {
+          refreshRepositories();
+        }
+      } catch {
+        // ignore transient poll failures
+      }
+    }, 1500);
+
+    return () => clearInterval(timer);
+  }, [jobsRepo?.id, jobs, setActiveJob, refreshRepositories]);
+
+  const getRawRepo = (repo: any) =>
+    useAppStore.getState().repositories.find((r) => r.id === repo.id) || {
       id: repo.id,
       name: repo.name,
       url: repo.url,
       source_url: repo.url,
       created_at: repo.date,
       stats: repo.stats,
-      status: repo.status,
+      status: repo.status
     };
-    setActiveRepository(rawRepo);
-    setActiveTab('graph-explorer');
+
+  const handleSelectRepo = (repo: any, targetTab = 'graph-explorer') => {
+    setActiveRepository(getRawRepo(repo));
+    setActiveTab(targetTab);
+  };
+
+  const openJobsModal = async (repo: any) => {
+    setJobsRepo(repo);
+    setJobsLoading(true);
+    try {
+      const list = await listIndexes(repo.id);
+      setJobs(Array.isArray(list) ? list : []);
+    } catch (err: any) {
+      showFeedback(err?.message || 'Failed to load index jobs.', 'error');
+      setJobs([]);
+    } finally {
+      setJobsLoading(false);
+    }
+  };
+
+  const handleTriggerReindex = async (repo: any) => {
+    setReindexingId(repo.id);
+    try {
+      const job = await triggerIndex(repo.id);
+      setActiveJob({
+        id: job.job_id,
+        repo_id: repo.id,
+        status: job.status.toUpperCase(),
+        progress: job.progress,
+        current_step: job.current_stage || 'queued'
+      });
+      showFeedback(`Re-indexing started for "${repo.name}".`);
+      setJobsRepo(repo);
+      const list = await listIndexes(repo.id);
+      setJobs(Array.isArray(list) ? list : [job]);
+    } catch (err: any) {
+      showFeedback(err?.message || `Failed to start indexing for "${repo.name}".`, 'error');
+    } finally {
+      setReindexingId(null);
+    }
+  };
+
+  const handleCancelJob = async (jobId: string) => {
+    try {
+      const updated = await cancelJob(jobId);
+      setJobs((prev) => prev.map((j) => (j.job_id === updated.job_id ? updated : j)));
+      showFeedback('Index job cancelled.');
+    } catch (err: any) {
+      showFeedback(err?.message || 'Failed to cancel job.', 'error');
+    }
   };
 
   const handleConfirmDelete = async () => {
@@ -78,23 +227,20 @@ const RepositoriesView: React.FC = () => {
     setIsDeleting(true);
     try {
       await deleteRepository(repoToDelete.id);
-      
+
       const updatedMappedList = repoList.filter((r) => r.id !== repoToDelete.id);
       setRepoList(updatedMappedList);
-      
+
       const rawRepos = useAppStore.getState().repositories.filter((r) => r.id !== repoToDelete.id);
       setRepositories(rawRepos);
 
-      // If active repo deleted, switch to first remaining
       if (activeRepository?.id === repoToDelete.id) {
         setActiveRepository(rawRepos.length > 0 ? rawRepos[0] : null);
       }
 
-      setFeedbackMsg(`Repository "${repoToDelete.name}" was successfully disconnected.`);
-      setTimeout(() => setFeedbackMsg(null), 4000);
+      showFeedback(`Repository "${repoToDelete.name}" was successfully disconnected.`);
     } catch {
-      setFeedbackMsg(`Failed to disconnect repository "${repoToDelete.name}".`);
-      setTimeout(() => setFeedbackMsg(null), 4000);
+      showFeedback(`Failed to disconnect repository "${repoToDelete.name}".`, 'error');
     } finally {
       setIsDeleting(false);
       setRepoToDelete(null);
@@ -105,7 +251,7 @@ const RepositoriesView: React.FC = () => {
     { label: 'Connected Repos', value: String(repoList.length), icon: FileCode2, accentColor: '#38bdf8' },
     { label: 'Total Symbols', value: repoList.reduce((acc, r) => acc + (r.stats?.symbols || 0), 0).toLocaleString(), icon: Cpu, accentColor: '#c084fc' },
     { label: 'Graph Nodes', value: repoList.reduce((acc, r) => acc + (r.stats?.files || 0), 0).toLocaleString(), icon: GitGraph, accentColor: '#34d399' },
-    { label: 'Risk Hotspots', value: repoList.reduce((acc, r) => acc + (r.stats?.risks || 0), 0).toLocaleString(), icon: ShieldAlert, accentColor: '#f43f5e' },
+    { label: 'Risk Hotspots', value: repoList.reduce((acc, r) => acc + (r.stats?.risks || 0), 0).toLocaleString(), icon: ShieldAlert, accentColor: '#f43f5e' }
   ];
 
   const filteredRepos = repoList.filter((repo) => {
@@ -113,6 +259,16 @@ const RepositoriesView: React.FC = () => {
     if (filterTab === 'indexed') return matchesSearch && repo.status === 'Indexed';
     if (filterTab === 'connected') return matchesSearch && repo.status === 'Connected';
     return matchesSearch;
+  });
+
+  const latestJob = jobs[0] || null;
+  const jobLogs = jobs.flatMap((j) => {
+    const entries = [`[${j.status.toUpperCase()}] Job ${j.job_id.slice(0, 8)} • ${j.progress}% • stage=${j.current_stage || 'queued'}`];
+    if (j.error_message) entries.push(`ERROR: ${j.error_message}`);
+    if (j.status === 'completed') {
+      entries.push(`SUCCESS: ${j.files_processed || 0} files, ${j.symbols_extracted || 0} symbols, ${j.graph_edges_created || 0} edges`);
+    }
+    return entries;
   });
 
   return (
@@ -124,7 +280,7 @@ const RepositoriesView: React.FC = () => {
             Repositories
           </h1>
           <p className="section-subtitle" style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
-            Manage connected codebases, graph indices, and dependency risks.
+            Manage connected codebases, graph indices, indexing jobs, and dependency risks.
           </p>
         </div>
         <button
@@ -143,24 +299,46 @@ const RepositoriesView: React.FC = () => {
         </button>
       </div>
 
-      {/* Feedback Toast */}
-      {feedbackMsg && (
+      {/* Feedback / Error Banners */}
+      {loadError && (
         <div
           className="neo-card"
           style={{
             marginBottom: 16,
             padding: '12px 16px',
-            background: 'rgba(16, 185, 129, 0.1)',
-            borderColor: 'rgba(16, 185, 129, 0.3)',
-            color: '#34d399',
+            background: 'rgba(244, 63, 94, 0.1)',
+            borderColor: 'rgba(244, 63, 94, 0.3)',
+            color: '#fb7185',
             fontSize: 13,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between'
           }}
         >
-          <span>{feedbackMsg}</span>
-          <button onClick={() => setFeedbackMsg(null)} style={{ background: 'none', border: 'none', color: '#34d399', cursor: 'pointer' }}>
+          <span>{loadError}</span>
+          <button onClick={refreshRepositories} className="neo-btn" style={{ fontSize: 12, padding: '4px 10px' }}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {feedbackMsg && (
+        <div
+          className="neo-card"
+          style={{
+            marginBottom: 16,
+            padding: '12px 16px',
+            background: feedbackMsg.type === 'error' ? 'rgba(244, 63, 94, 0.1)' : 'rgba(16, 185, 129, 0.1)',
+            borderColor: feedbackMsg.type === 'error' ? 'rgba(244, 63, 94, 0.3)' : 'rgba(16, 185, 129, 0.3)',
+            color: feedbackMsg.type === 'error' ? '#fb7185' : '#34d399',
+            fontSize: 13,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between'
+          }}
+        >
+          <span>{feedbackMsg.text}</span>
+          <button onClick={() => setFeedbackMsg(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}>
             <X style={{ width: 14, height: 14 }} />
           </button>
         </div>
@@ -293,29 +471,45 @@ const RepositoriesView: React.FC = () => {
                     <span style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-muted)' }}>({repo.hash})</span>
                   </td>
                   <td className="cell-actions" style={{ textAlign: 'right' }}>
-                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
                       <button
                         className="neo-btn"
-                        onClick={() => handleSelectRepo(repo)}
-                        style={{ color: '#38bdf8', padding: '5px 12px', fontSize: 12 }}
+                        onClick={() => handleSelectRepo(repo, 'graph-explorer')}
+                        style={{ color: '#38bdf8', padding: '5px 10px', fontSize: 12 }}
                       >
                         <ExternalLink style={{ width: 12, height: 12 }} />
-                        View Graph
+                        Graph
                       </button>
                       <button
                         className="neo-btn"
-                        onClick={() => {
-                          setActiveRepository(repo);
-                          setActiveTab('risk-analysis');
-                        }}
-                        style={{ color: '#fbbf24', padding: '5px 12px', fontSize: 12 }}
+                        onClick={() => handleSelectRepo(repo, 'risk-analysis')}
+                        style={{ color: '#fbbf24', padding: '5px 10px', fontSize: 12 }}
                       >
                         Risks
                       </button>
                       <button
                         className="neo-btn"
+                        onClick={() => handleTriggerReindex(repo)}
+                        disabled={reindexingId === repo.id}
+                        style={{ color: '#34d399', padding: '5px 10px', fontSize: 12 }}
+                        title={`Re-index ${repo.name}`}
+                      >
+                        <RefreshCw style={{ width: 12, height: 12 }} />
+                        {reindexingId === repo.id ? 'Starting...' : 'Re-index'}
+                      </button>
+                      <button
+                        className="neo-btn"
+                        onClick={() => openJobsModal(repo)}
+                        style={{ color: '#c084fc', padding: '5px 10px', fontSize: 12 }}
+                        title={`View index jobs for ${repo.name}`}
+                      >
+                        <History style={{ width: 12, height: 12 }} />
+                        Jobs
+                      </button>
+                      <button
+                        className="neo-btn"
                         onClick={() => setRepoToDelete(repo)}
-                        style={{ color: '#fb7185', padding: '5px 12px', fontSize: 12 }}
+                        style={{ color: '#fb7185', padding: '5px 10px', fontSize: 12 }}
                         title={`Disconnect ${repo.name}`}
                       >
                         <Trash2 style={{ width: 12, height: 12 }} />
@@ -329,6 +523,121 @@ const RepositoriesView: React.FC = () => {
           </table>
         )}
       </div>
+
+      {/* Indexing Jobs & Pipeline Progress Modal */}
+      {jobsRepo && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(5, 10, 20, 0.78)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            zIndex: 999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 820,
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              background: '#161b22',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: '16px',
+              padding: 24,
+              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)'
+            }}
+            className="animate-fade-in"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Indexing Jobs — {jobsRepo.name}
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                  Live pipeline progress and historical index runs
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {latestJob && isJobActive(latestJob.status) && (
+                  <button
+                    className="neo-btn"
+                    onClick={() => handleCancelJob(latestJob.job_id)}
+                    style={{ color: '#fb7185', fontSize: 12, padding: '6px 12px' }}
+                  >
+                    <Ban style={{ width: 13, height: 13 }} />
+                    Cancel Job
+                  </button>
+                )}
+                <button
+                  className="neo-btn"
+                  onClick={() => handleTriggerReindex(jobsRepo)}
+                  disabled={reindexingId === jobsRepo.id}
+                  style={{ color: '#34d399', fontSize: 12, padding: '6px 12px' }}
+                >
+                  <RefreshCw style={{ width: 13, height: 13 }} />
+                  Trigger Run
+                </button>
+                <button onClick={() => setJobsRepo(null)} className="icon-btn" aria-label="Close Jobs Modal">
+                  <X style={{ width: 16, height: 16 }} />
+                </button>
+              </div>
+            </div>
+
+            {jobsLoading ? (
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>
+                Loading indexing history...
+              </p>
+            ) : jobs.length === 0 ? (
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>
+                No index jobs recorded yet for this repository. Click &quot;Trigger Run&quot; to start indexing.
+              </p>
+            ) : (
+              <>
+                <PipelineProgress stages={buildStagesFromJob(latestJob)} logs={jobLogs} />
+                <div style={{ marginTop: 16 }}>
+                  <h4 style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 8 }}>
+                    Job History ({jobs.length})
+                  </h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {jobs.map((j) => (
+                      <div
+                        key={j.job_id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'rgba(255,255,255,0.03)',
+                          border: '1px solid rgba(255,255,255,0.07)',
+                          fontSize: 12
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span className="badge badge-info">{j.status.toUpperCase()}</span>
+                          <span style={{ fontFamily: 'monospace', color: 'var(--text-secondary)' }}>{j.job_id.slice(0, 8)}</span>
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {j.progress}% • {j.files_processed || 0} files • {j.symbols_extracted || 0} symbols
+                          </span>
+                        </div>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                          {j.created_at ? new Date(j.created_at).toLocaleString() : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Neumorphic Disconnect Confirmation Modal */}
       {repoToDelete && (

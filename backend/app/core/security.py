@@ -8,6 +8,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from jose import jwt, JWTError
 try:
+    import bcrypt as _bcrypt
+except ImportError:
+    _bcrypt = None
+try:
     from passlib.context import CryptContext
     pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 except ImportError:
@@ -64,24 +68,36 @@ def verify_token(token: str) -> TokenPayload:
         raise AuthenticationError("Invalid token payload structure")
 
 def hash_password(plain: str) -> str:
-    if pwd_context is not None:
-        return pwd_context.hash(plain)
+    plain_bytes = plain.encode("utf-8")
+    if _bcrypt is not None and len(plain_bytes) <= 72:
+        return _bcrypt.hashpw(plain_bytes, _bcrypt.gensalt()).decode("utf-8")
+    if pwd_context is not None and len(plain_bytes) <= 72:
+        try:
+            return pwd_context.hash(plain)
+        except Exception:
+            pass
     salt = secrets.token_bytes(16)
-    key = hashlib.pbkdf2_hmac('sha256', plain.encode('utf-8'), salt, 100000)
+    key = hashlib.pbkdf2_hmac("sha256", plain_bytes, salt, 100000)
     return f"pbkdf2_sha256${salt.hex()}${key.hex()}"
 
 def verify_password(plain: str, hashed: str) -> bool:
-    if pwd_context is not None and not hashed.startswith("pbkdf2_sha256$"):
-        try:
-            return pwd_context.verify(plain, hashed)
-        except Exception:
-            pass
-    parts = hashed.split('$')
+    parts = hashed.split("$")
     if len(parts) == 3 and parts[0] == "pbkdf2_sha256":
         salt = bytes.fromhex(parts[1])
         expected_key = parts[2]
-        key = hashlib.pbkdf2_hmac('sha256', plain.encode('utf-8'), salt, 100000)
+        key = hashlib.pbkdf2_hmac("sha256", plain.encode("utf-8"), salt, 100000)
         return secrets.compare_digest(key.hex(), expected_key)
+    plain_bytes = plain.encode("utf-8")
+    if _bcrypt is not None and hashed.startswith(("$2a$", "$2b$", "$2y$")) and len(plain_bytes) <= 72:
+        try:
+            return _bcrypt.checkpw(plain_bytes, hashed.encode("utf-8"))
+        except Exception:
+            return False
+    if pwd_context is not None:
+        try:
+            return pwd_context.verify(plain, hashed)
+        except Exception:
+            return False
     return False
 
 def generate_api_key() -> tuple[str, str]:

@@ -8,6 +8,11 @@ celery_app = Celery(
     "repogenome",
     broker=str(settings.redis.url),
     backend=str(settings.redis.url),
+    include=[
+        "app.workers.tasks.index_tasks",
+        "app.workers.tasks.embedding_tasks",
+        "app.workers.tasks.webhook_tasks",
+    ],
 )
 
 celery_app.conf.update(

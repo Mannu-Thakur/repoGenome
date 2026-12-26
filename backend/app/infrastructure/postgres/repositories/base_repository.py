@@ -14,6 +14,9 @@ class BaseRepository(Generic[T]):
     async def get_by_id(self, id: UUID) -> T | None:
         result = await self.session.execute(select(self.model).where(self.model.id == id))
         return result.scalar_one_or_none()
+
+    async def get(self, id: UUID) -> T | None:
+        return await self.get_by_id(id)
     
     async def get_by_id_or_raise(self, id: UUID) -> T:
         obj = await self.get_by_id(id)

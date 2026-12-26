@@ -1,11 +1,25 @@
+from collections import defaultdict, deque
 import uuid
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 import structlog
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from app.domain.models import RepositoryVersion, Symbol, Dependency
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.domain.models import RepositoryVersion, Symbol, Dependency, FileRecord
 
 logger = structlog.get_logger(__name__)
+
+
+def _classify_component_type(symbol_type: str, file_path: str) -> str:
+    st_lower = symbol_type.lower()
+    fp_lower = file_path.lower()
+    if any(k in st_lower for k in ("route", "handler", "api", "endpoint")) or "/api/" in fp_lower:
+        return "api"
+    if any(k in st_lower for k in ("class", "service", "controller")) or "service" in fp_lower:
+        return "service"
+    if "model" in st_lower or "/models/" in fp_lower or "repository" in fp_lower:
+        return "database"
+    return "file"
+
 
 class ImpactService:
     def __init__(self, session: Optional[AsyncSession] = None):
@@ -13,113 +27,186 @@ class ImpactService:
 
     async def calculate_impact(self, repository_id: uuid.UUID, changes: Dict[str, Any]) -> Dict[str, Any]:
         logger.info("Calculating impact", repository_id=str(repository_id), changes=changes)
-        target_name = (changes.get("target") or changes.get("symbol") or "").strip()
-        depth = int(changes.get("depth", 3))
+        target_name = str(changes.get("target") or changes.get("symbol") or "").strip()
+        try:
+            depth = max(1, min(int(changes.get("depth", 3)), 6))
+        except (TypeError, ValueError):
+            depth = 3
 
         if not target_name:
             return {
                 "repository_id": str(repository_id),
                 "target": "",
                 "score": 0,
+                "score_percentage": 0,
                 "risk_level": "NONE",
                 "affected_components": [],
                 "affected_tests": [],
                 "affected_symbols_count": 0,
                 "found_target": False,
-                "summary": "No target symbol or API specified."
+                "summary": "No target symbol or API specified.",
             }
 
-        symbols = []
+        seed_symbols: List[Symbol] = []
+        version_id: Optional[uuid.UUID] = None
+        all_symbols_by_id: Dict[uuid.UUID, Symbol] = {}
+        files_map: Dict[uuid.UUID, str] = {}
+        adjacency: Dict[uuid.UUID, List[uuid.UUID]] = defaultdict(list)
+
         if self.session:
-            version_stmt = select(RepositoryVersion.id).where(RepositoryVersion.repository_id == repository_id).order_by(RepositoryVersion.created_at.desc())
-            v_result = await self.session.execute(version_stmt)
-            version_id = v_result.scalars().first()
+            version_stmt = (
+                select(RepositoryVersion.id)
+                .where(RepositoryVersion.repository_id == repository_id)
+                .order_by(RepositoryVersion.created_at.desc())
+            )
+            version_id = (await self.session.execute(version_stmt)).scalars().first()
 
             if version_id:
-                # First attempt: try to match by UUID (when caller passes node.id from graph)
                 try:
                     target_uuid = uuid.UUID(target_name)
                     sym_stmt = select(Symbol).where(
                         Symbol.repository_version_id == version_id,
-                        Symbol.id == target_uuid
+                        Symbol.id == target_uuid,
                     )
-                    symbols = list((await self.session.execute(sym_stmt.limit(12))).scalars().all())
+                    seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
                 except (ValueError, AttributeError):
-                    target_uuid = None
+                    pass
 
-                # Second attempt: name ILIKE search when not a UUID or UUID lookup returned nothing
-                if not symbols:
-                    sym_stmt = select(Symbol).where(Symbol.repository_version_id == version_id)
-                    sym_stmt = sym_stmt.where(Symbol.name.ilike(f"%{target_name}%"))
-                    symbols = list((await self.session.execute(sym_stmt.limit(12))).scalars().all())
+                if not seed_symbols:
+                    sym_stmt = select(Symbol).where(
+                        Symbol.repository_version_id == version_id,
+                        Symbol.name.ilike(f"%{target_name}%"),
+                    )
+                    seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
 
-                file_ids = list(set([s.file_id for s in symbols if s.file_id]))
-                if file_ids:
-                    from app.domain.models import FileRecord
-                    file_recs = list((await self.session.execute(select(FileRecord).where(FileRecord.id.in_(file_ids)))).scalars().all())
-                    files_map = {f.id: f.path for f in file_recs}
+                if seed_symbols:
+                    # Load repository version symbols, edges, and file paths for true BFS traversal
+                    all_sym_rows = list(
+                        (
+                            await self.session.execute(
+                                select(Symbol).where(Symbol.repository_version_id == version_id)
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    all_symbols_by_id = {s.id: s for s in all_sym_rows}
 
-        affected_components = []
-        affected_tests = []
+                    dep_rows = list(
+                        (
+                            await self.session.execute(
+                                select(Dependency).where(Dependency.repository_version_id == version_id)
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    # Traverse both outgoing dependencies and reverse callers to capture full blast radius
+                    for dep in dep_rows:
+                        if dep.source_symbol_id in all_symbols_by_id and dep.target_symbol_id in all_symbols_by_id:
+                            adjacency[dep.target_symbol_id].append(dep.source_symbol_id)
+                            adjacency[dep.source_symbol_id].append(dep.target_symbol_id)
 
-        if symbols:
-            for i, s in enumerate(symbols):
-                st_val = s.symbol_type.value if hasattr(s.symbol_type, 'value') else str(s.symbol_type)
-                st_type = 'api' if any(k in st_val.lower() for k in ['route', 'handler', 'api', 'endpoint']) else ('service' if any(k in st_val.lower() for k in ['class', 'service', 'controller']) else ('database' if 'model' in st_val.lower() else 'file'))
-                real_path = files_map.get(s.file_id) if s.file_id else None
-                
-                affected_components.append({
-                    "id": str(s.id),
-                    "name": f"{s.name}",
-                    "qualified_name": s.qualified_name,
-                    "type": st_type,
-                    "confidence": "high" if i < 3 else "medium",
-                    "depth": min(depth, (i % depth) + 1),
-                    "filePath": real_path or f"src/{st_type}s/{s.name.lower()}.py"
-                })
+                    file_rows = list(
+                        (
+                            await self.session.execute(
+                                select(FileRecord).where(FileRecord.repository_version_id == version_id)
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    files_map = {f.id: f.path for f in file_rows}
 
-            affected_tests = [
-                {
-                    "id": f"t_{s.id}",
-                    "testName": f"test_{s.name.lower()}_regression.py",
-                    "testPath": f"tests/unit/test_{s.name.lower()}.py",
-                    "confidence": "high" if i == 0 else "medium",
-                    "reason": "direct dependency call" if i == 0 else "transitive impact"
-                }
-                for i, s in enumerate(symbols[:4])
-            ]
-        else:
-            # Fallback demo targets for sample quick-launches if DB symbols sparse
-            sample_normalized = target_name.lower().replace(" ", "").replace("/", "").replace("api", "")
-            if any(k in sample_normalized for k in ['payment', 'checkout', 'auth', 'database', 'pool']):
-                mock_nodes = [
-                    {"id": "m1", "name": f"{target_name}Handler", "qualified_name": f"app.api.{target_name}Handler", "type": "api", "confidence": "high", "depth": 1, "filePath": "src/api/routes.ts"},
-                    {"id": "m2", "name": "TransactionManager", "qualified_name": "app.services.TransactionManager", "type": "service", "confidence": "high", "depth": 1, "filePath": "src/services/transaction.ts"},
-                    {"id": "m3", "name": "PaymentGatewayClient", "qualified_name": "app.clients.PaymentGatewayClient", "type": "service", "confidence": "medium", "depth": 2, "filePath": "src/clients/gateway.ts"},
-                    {"id": "m4", "name": "OrdersRepository", "qualified_name": "app.db.OrdersRepository", "type": "database", "confidence": "high", "depth": 2, "filePath": "src/db/orders.ts"},
-                    {"id": "m5", "name": "AuditLogger", "qualified_name": "app.utils.AuditLogger", "type": "file", "confidence": "low", "depth": min(depth, 3), "filePath": "src/utils/logger.ts"},
-                ]
-                affected_components = mock_nodes[:max(2, min(len(mock_nodes), depth + 2))]
-                affected_tests = [
-                    {"id": "mt1", "testName": f"test_{sample_normalized}_integration.py", "testPath": f"tests/integration/test_{sample_normalized}.py", "confidence": "high", "reason": "direct dependency call"},
-                    {"id": "mt2", "testName": "test_checkout_pipeline.py", "testPath": "tests/unit/test_checkout.py", "confidence": "medium", "reason": "transitive call chain"}
-                ]
+        affected_components: List[Dict[str, Any]] = []
+        affected_tests: List[Dict[str, Any]] = []
+
+        if seed_symbols:
+            # BFS over the real dependency graph up to `depth` hops
+            visited_depth: Dict[uuid.UUID, int] = {}
+            queue: deque[tuple[uuid.UUID, int]] = deque()
+            for sym in seed_symbols:
+                if sym.id not in visited_depth:
+                    visited_depth[sym.id] = 0
+                    queue.append((sym.id, 0))
+
+            max_nodes = 50
+            while queue and len(visited_depth) < max_nodes:
+                current_id, hop = queue.popleft()
+                if hop >= depth:
+                    continue
+                for neighbor_id in adjacency.get(current_id, []):
+                    if neighbor_id not in visited_depth:
+                        visited_depth[neighbor_id] = hop + 1
+                        queue.append((neighbor_id, hop + 1))
+                        if len(visited_depth) >= max_nodes:
+                            break
+
+            ordered = sorted(visited_depth.items(), key=lambda kv: (kv[1], all_symbols_by_id[kv[0]].name.lower()))
+            affected_names = set()
+            for sym_id, hop in ordered:
+                sym = all_symbols_by_id.get(sym_id)
+                if not sym:
+                    continue
+                st_val = sym.symbol_type.value if hasattr(sym.symbol_type, "value") else str(sym.symbol_type)
+                real_path = files_map.get(sym.file_id, "") if sym.file_id else ""
+                st_type = _classify_component_type(st_val, real_path)
+                confidence = "high" if hop <= 1 else ("medium" if hop == 2 else "low")
+                affected_names.add(sym.name.lower())
+
+                affected_components.append(
+                    {
+                        "id": str(sym.id),
+                        "name": sym.name,
+                        "qualified_name": sym.qualified_name,
+                        "type": st_type,
+                        "confidence": confidence,
+                        "depth": hop,
+                        "filePath": real_path or f"src/{st_type}s/{sym.name.lower()}.py",
+                    }
+                )
+
+            # Match real indexed test files referencing affected symbols
+            test_files = [p for p in files_map.values() if "test" in p.lower()]
+            seen_tests = set()
+            for comp in affected_components:
+                comp_key = comp["name"].lower()
+                for tf in test_files:
+                    if tf in seen_tests:
+                        continue
+                    tf_base = tf.rsplit("/", 1)[-1].lower()
+                    if comp_key in tf_base:
+                        seen_tests.add(tf)
+                        affected_tests.append(
+                            {
+                                "id": f"t_{comp['id']}",
+                                "testName": tf.rsplit("/", 1)[-1],
+                                "testPath": tf,
+                                "confidence": "high" if comp["depth"] <= 1 else "medium",
+                                "reason": f"references impacted symbol '{comp['name']}'",
+                            }
+                        )
+                        if len(affected_tests) >= 12:
+                            break
+                if len(affected_tests) >= 12:
+                    break
 
         if not affected_components:
             return {
                 "repository_id": str(repository_id),
                 "target": target_name,
                 "score": 0,
+                "score_percentage": 0,
                 "risk_level": "NONE",
                 "affected_components": [],
                 "affected_tests": [],
                 "affected_symbols_count": 0,
                 "found_target": False,
-                "summary": f"No matching symbol or downstream dependencies found for '{target_name}' in repository graph."
+                "summary": f"No matching symbol or downstream dependencies found for '{target_name}' in repository graph.",
             }
 
-        raw_score = min(95, max(15, len(affected_components) * 16 + depth * 4))
-        score_val = round(raw_score / 100, 2) # e.g. 0.68 or score integer 68
+        raw_score = min(95, max(10, len(affected_components) * 12 + depth * 4))
+        score_val = round(raw_score / 100, 2)
 
         if raw_score >= 80:
             risk_level = "CRITICAL"
@@ -130,18 +217,20 @@ class ImpactService:
         else:
             risk_level = "LOW"
 
-        summary_msg = f"Modifying '{target_name}' impacts {len(affected_components)} components across {depth} hops and requires running {len(affected_tests)} test suites."
+        summary_msg = (
+            f"Modifying '{target_name}' impacts {len(affected_components)} component(s) "
+            f"within {depth} hop(s) and matches {len(affected_tests)} indexed test file(s)."
+        )
 
         return {
             "repository_id": str(repository_id),
             "target": target_name,
-            "score": score_val, # Decimal 0.0 - 1.0 (or score integer formatted in frontend)
+            "score": score_val,
             "score_percentage": raw_score,
             "risk_level": risk_level,
             "affected_components": affected_components,
             "affected_tests": affected_tests,
             "affected_symbols_count": len(affected_components),
             "found_target": True,
-            "summary": summary_msg
+            "summary": summary_msg,
         }
-

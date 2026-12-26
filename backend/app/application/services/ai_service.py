@@ -49,9 +49,20 @@ class AIService:
         self.graph_retriever = graph_retriever
         self.code_retriever = code_retriever or CodeRetriever(session=session)
         self.git_retriever = git_retriever or GitRetriever()
-        self.vector_retriever = vector_retriever
+        self.vector_retriever = vector_retriever or (VectorRetriever(session=session) if session is not None else None)
         self.context_builder = context_builder or ContextBuilder()
-        self.reasoning_engine = reasoning_engine or AIReasoningEngine()
+        if reasoning_engine is not None:
+            self.reasoning_engine = reasoning_engine
+        else:
+            llm_provider = None
+            try:
+                from app.core.config import settings
+                if settings.llm.api_key:
+                    from app.infrastructure.llm.factory import get_llm_provider
+                    llm_provider = get_llm_provider()
+            except Exception as err:
+                logger.debug("LLM provider unavailable; using AST fallback", error=str(err))
+            self.reasoning_engine = AIReasoningEngine(llm_provider=llm_provider)
         self.claim_validator = claim_validator
         self.confidence_calibrator = confidence_calibrator or ConfidenceCalibrator()
         self.citation_builder = citation_builder or CitationBuilder()
@@ -67,7 +78,18 @@ class AIService:
             graph_data = await self.graph_retriever.retrieve_paths(intent.symbols, plan.graph_params) if (self.graph_retriever and plan.graph_params) else []
             code_data = await self.code_retriever.retrieve_code(intent.symbols, intent.files)
             git_data = await self.git_retriever.retrieve_history(intent.files) if (self.git_retriever and plan.require_git_history) else []
-            vector_data = await self.vector_retriever.retrieve_similar_chunks([0.0]*1536, plan.top_k_vectors) if self.vector_retriever else []
+            vector_data = []
+            if self.vector_retriever and plan.top_k_vectors > 0:
+                try:
+                    from app.core.config import settings
+                    if settings.embedding.api_key:
+                        from app.workers.pipelines.stages.embedding import _get_embedding_provider
+                        emb_provider = _get_embedding_provider()
+                        if emb_provider is not None:
+                            query_vec = await emb_provider.embed(query)
+                            vector_data = await self.vector_retriever.retrieve_similar_chunks(query_vec, plan.top_k_vectors)
+                except Exception as vec_err:
+                    logger.debug("Skipping vector retrieval", error=str(vec_err))
             
             context = await self.context_builder.build(graph_data, code_data, git_data, vector_data)
             reasoning_result = await self.reasoning_engine.reason(query, context, intent.query_type)

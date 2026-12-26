@@ -9,9 +9,11 @@ if sys.platform == "win32":
         pass
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.core.config import settings
+from app.core.exceptions import RepoGenomeError
 from app.infrastructure.postgres.session import init_db
 from app.middleware.security_headers_middleware import SecurityHeadersMiddleware
 from app.middleware.request_size_middleware import RequestSizeMiddleware
@@ -21,8 +23,9 @@ from app.middleware.request_id import RequestIdMiddleware
 from app.api.v1 import (
     auth, users, repositories, indexes, jobs, graph,
     symbols, dependencies, impact, risks, git, webhooks, ws, chat, health,
-    organizations
+    organizations, queries, audit
 )
+from app.core.dependencies import require_auth_in_production
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -30,6 +33,13 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title="RepoGenome API", version="1.0.0", lifespan=lifespan)
+
+@app.exception_handler(RepoGenomeError)
+async def repogenome_error_handler(request: Request, exc: RepoGenomeError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.message, "code": exc.code},
+    )
 
 # Security & observability middleware (registered in reverse order — last added is outermost)
 app.add_middleware(SecurityHeadersMiddleware)
@@ -49,18 +59,21 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
 app.include_router(users.router, prefix="/api/v1/users", tags=["Users"])
 app.include_router(organizations.router, prefix="/api/v1/organizations", tags=["Organizations"])
-app.include_router(repositories.router, prefix="/api/v1")
-app.include_router(indexes.router, prefix="/api/v1")
-app.include_router(jobs.router, prefix="/api/v1")
-app.include_router(graph.router, prefix="/api/v1")
-app.include_router(symbols.router, prefix="/api/v1")
-app.include_router(dependencies.router, prefix="/api/v1")
-app.include_router(impact.router, prefix="/api/v1")
-app.include_router(risks.router, prefix="/api/v1")
-app.include_router(git.router, prefix="/api/v1")
+_prod_auth = [Depends(require_auth_in_production)]
+app.include_router(repositories.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(indexes.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(jobs.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(graph.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(symbols.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(dependencies.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(impact.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(risks.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(git.router, prefix="/api/v1", dependencies=_prod_auth)
 app.include_router(webhooks.router, prefix="/api/v1")
 app.include_router(ws.router, prefix="/api/v1")
-app.include_router(chat.router, prefix="/api/v1")
+app.include_router(chat.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(queries.router, prefix="/api/v1", dependencies=_prod_auth)
+app.include_router(audit.router, prefix="/api/v1")
 app.include_router(health.router, prefix="/api/v1/health", tags=["Health"])
 
 @app.get("/health")

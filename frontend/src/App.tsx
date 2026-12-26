@@ -11,6 +11,8 @@ import ImpactAnalysisView from './views/ImpactAnalysisView';
 import RiskAnalysisView from './views/RiskAnalysisView';
 import AiAssistantView from './views/AiAssistantView';
 import ApiMatrixView from './views/ApiMatrixView';
+import CodeIntelView from './views/CodeIntelView';
+import SettingsView from './views/SettingsView';
 
 import ErrorBoundary from './components/common/ErrorBoundary';
 
@@ -31,6 +33,10 @@ const App: React.FC = () => {
         return <AiAssistantView />;
       case 'api-matrix':
         return <ApiMatrixView />;
+      case 'code-intel':
+        return <CodeIntelView />;
+      case 'settings':
+        return <SettingsView />;
       default:
         return <RepositoriesView />;
     }

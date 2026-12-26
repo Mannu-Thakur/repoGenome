@@ -1,46 +1,284 @@
-from fastapi import APIRouter, Depends
+import re
+import uuid
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.dependencies import get_current_active_user, User
+from app.domain.enums import MemberRole
+from app.infrastructure.postgres.repositories.organization_repository import OrganizationRepository
+from app.infrastructure.postgres.repositories.user_repository import UserRepository
+from app.infrastructure.postgres.session import get_db
 
 router = APIRouter()
 
+
 class OrgCreate(BaseModel):
     name: str
+    slug: str | None = None
+
 
 class OrgUpdate(BaseModel):
     name: str | None = None
 
+
 class MemberInvite(BaseModel):
     email: str
-    role: str
+    role: str = MemberRole.MEMBER.value
+
 
 class MemberUpdate(BaseModel):
     role: str
 
-@router.post("")
-async def create_org(org_in: OrgCreate, current_user: User = Depends(get_current_active_user)):
-    return {"id": "org-uuid", "name": org_in.name}
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    return slug or f"org-{uuid.uuid4().hex[:8]}"
+
+
+def _parse_uuid(value: str, label: str = "ID") -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Invalid {label}")
+
+
+def _parse_role(role_str: str) -> MemberRole:
+    try:
+        return MemberRole(role_str.strip().lower())
+    except ValueError:
+        valid = ", ".join(r.value for r in MemberRole)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid role '{role_str}'. Expected one of: {valid}",
+        )
+
+
+def _serialize_org(org, role: MemberRole | None = None) -> dict:
+    payload = {
+        "id": str(org.id),
+        "name": org.name,
+        "slug": org.slug,
+        "created_at": org.created_at.isoformat() if org.created_at else None,
+        "updated_at": org.updated_at.isoformat() if org.updated_at else None,
+    }
+    if role is not None:
+        payload["role"] = role.value
+    return payload
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_org(
+    org_in: OrgCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    name = org_in.name.strip()
+    if not name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Organization name is required")
+
+    org_repo = OrganizationRepository(db)
+    base_slug = _slugify(org_in.slug or name)
+    slug = base_slug
+    if await org_repo.get_by_slug(slug):
+        if org_in.slug:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Organization slug already exists")
+        slug = f"{base_slug}-{uuid.uuid4().hex[:6]}"
+
+    org = await org_repo.create(name=name, slug=slug)
+    await org_repo.add_member(org.id, current_user.id, MemberRole.OWNER)
+    await db.commit()
+    await db.refresh(org)
+    return _serialize_org(org, role=MemberRole.OWNER)
+
 
 @router.get("")
-async def list_orgs(current_user: User = Depends(get_current_active_user)):
-    return [{"id": "org-uuid", "name": "Test Org"}]
+async def list_orgs(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_repo = OrganizationRepository(db)
+    orgs = await org_repo.list_by_user(current_user.id)
+    results = []
+    for org in orgs:
+        role = await org_repo.get_user_role(org.id, current_user.id)
+        results.append(_serialize_org(org, role=role))
+    return results
+
 
 @router.get("/{org_id}")
-async def get_org(org_id: str, current_user: User = Depends(get_current_active_user)):
-    return {"id": org_id, "name": "Test Org"}
+async def get_org(
+    org_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    org_repo = OrganizationRepository(db)
+    org = await org_repo.get_by_id(org_uuid)
+    if not org:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if role is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this organization")
+    members = await org_repo.list_members(org_uuid)
+    data = _serialize_org(org, role=role)
+    data["member_count"] = len(members)
+    return data
+
 
 @router.patch("/{org_id}")
-async def update_org(org_id: str, org_in: OrgUpdate, current_user: User = Depends(get_current_active_user)):
-    return {"id": org_id, "name": org_in.name or "Test Org"}
+async def update_org(
+    org_id: str,
+    org_in: OrgUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    org_repo = OrganizationRepository(db)
+    org = await org_repo.get_by_id(org_uuid)
+    if not org:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if role not in {MemberRole.OWNER, MemberRole.ADMIN}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner or admin role required")
 
-@router.post("/{org_id}/members")
-async def invite_member(org_id: str, member_in: MemberInvite, current_user: User = Depends(get_current_active_user)):
-    return {"message": f"Invited {member_in.email} as {member_in.role}"}
+    if org_in.name is not None:
+        trimmed = org_in.name.strip()
+        if not trimmed:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Organization name cannot be empty")
+        org.name = trimmed
+        db.add(org)
+        await db.commit()
+        await db.refresh(org)
 
-@router.delete("/{org_id}/members/{user_id}")
-async def remove_member(org_id: str, user_id: str, current_user: User = Depends(get_current_active_user)):
-    return {"message": "Member removed"}
+    return _serialize_org(org, role=role)
+
+
+@router.get("/{org_id}/members")
+async def list_members(
+    org_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    org_repo = OrganizationRepository(db)
+    role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if role is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this organization")
+
+    members = await org_repo.list_members(org_uuid)
+    return [
+        {
+            "user_id": str(user.id),
+            "email": user.email,
+            "full_name": user.full_name,
+            "role": membership.role.value,
+            "joined_at": membership.created_at.isoformat() if membership.created_at else None,
+        }
+        for user, membership in members
+    ]
+
+
+@router.post("/{org_id}/members", status_code=status.HTTP_201_CREATED)
+async def invite_member(
+    org_id: str,
+    member_in: MemberInvite,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    org_repo = OrganizationRepository(db)
+    actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if actor_role not in {MemberRole.OWNER, MemberRole.ADMIN}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner or admin role required")
+
+    target_role = _parse_role(member_in.role)
+    if target_role == MemberRole.OWNER and actor_role != MemberRole.OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can assign the owner role")
+
+    user_repo = UserRepository(db)
+    user = await user_repo.get_by_email(member_in.email.strip())
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User with this email was not found")
+
+    existing_role = await org_repo.get_user_role(org_uuid, user.id)
+    if existing_role is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User is already a member of this organization")
+
+    await org_repo.add_member(org_uuid, user.id, target_role)
+    await db.commit()
+    return {
+        "user_id": str(user.id),
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": target_role.value,
+        "message": f"Added {user.email} as {target_role.value}",
+    }
+
 
 @router.patch("/{org_id}/members/{user_id}")
-async def change_role(org_id: str, user_id: str, update_in: MemberUpdate, current_user: User = Depends(get_current_active_user)):
-    return {"message": f"Role updated to {update_in.role}"}
+async def change_role(
+    org_id: str,
+    user_id: str,
+    update_in: MemberUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    target_uuid = _parse_uuid(user_id, "user ID")
+    org_repo = OrganizationRepository(db)
+
+    actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if actor_role not in {MemberRole.OWNER, MemberRole.ADMIN}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner or admin role required")
+
+    existing_role = await org_repo.get_user_role(org_uuid, target_uuid)
+    if existing_role is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found in organization")
+
+    new_role = _parse_role(update_in.role)
+    if (new_role == MemberRole.OWNER or existing_role == MemberRole.OWNER) and actor_role != MemberRole.OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can modify owner membership")
+
+    await org_repo.update_member_role(org_uuid, target_uuid, new_role)
+    await db.commit()
+    return {"user_id": str(target_uuid), "role": new_role.value, "message": f"Role updated to {new_role.value}"}
+
+
+@router.delete("/{org_id}/members/{user_id}")
+async def remove_member(
+    org_id: str,
+    user_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    org_uuid = _parse_uuid(org_id, "organization ID")
+    target_uuid = _parse_uuid(user_id, "user ID")
+    org_repo = OrganizationRepository(db)
+
+    actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
+    if actor_role is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this organization")
+
+    if target_uuid != current_user.id and actor_role not in {MemberRole.OWNER, MemberRole.ADMIN}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner or admin role required")
+
+    existing_role = await org_repo.get_user_role(org_uuid, target_uuid)
+    if existing_role is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found in organization")
+
+    if existing_role == MemberRole.OWNER and actor_role != MemberRole.OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can remove an owner")
+
+    if existing_role == MemberRole.OWNER:
+        members = await org_repo.list_members(org_uuid)
+        owner_count = sum(1 for _, m in members if m.role == MemberRole.OWNER)
+        if owner_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot remove the last owner from an organization",
+            )
+
+    await org_repo.remove_member(org_uuid, target_uuid)
+    await db.commit()
+    return {"message": "Member removed"}
