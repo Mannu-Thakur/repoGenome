@@ -25,7 +25,7 @@ def _trim_items(items: List[Dict[str, Any]], token_budget: int) -> List[Dict[str
     for item in items:
         cost = _estimate_tokens(item)
         if used + cost > token_budget:
-            break
+            continue
         selected.append(item)
         used += cost
     return selected

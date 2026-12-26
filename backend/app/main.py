@@ -35,7 +35,18 @@ async def lifespan(app: FastAPI):
     if settings.otel.enabled:
         setup_telemetry(settings.otel.endpoint, settings.otel.service_name, enabled=True)
     await init_db()
-    yield
+    try:
+        yield
+    finally:
+        from app.infrastructure.neo4j.driver import close_driver
+        from app.infrastructure.postgres.session import dispose_engine
+        from app.infrastructure.redis.client import close_redis_pool
+
+        for closer in (close_driver, close_redis_pool, dispose_engine):
+            try:
+                await closer()
+            except Exception:
+                pass
 
 app = FastAPI(title="RepoGenome API", version="1.0.0", lifespan=lifespan)
 

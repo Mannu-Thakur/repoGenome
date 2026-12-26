@@ -18,6 +18,8 @@ class RepositoryEventPublisher:
         data: dict,
     ) -> None:
         client = get_redis_client()
+        if client is None:
+            return
         payload = {
             "type": event_type,
             "job_id": job_id,
@@ -33,6 +35,8 @@ class RepositoryEventPublisher:
     ) -> AsyncIterator[dict]:
         """Yield decoded JSON events from a Redis Pub/Sub channel until cancelled."""
         client = get_redis_client()
+        if client is None:
+            return
         pubsub = client.pubsub()
         try:
             await asyncio.wait_for(pubsub.subscribe(channel), timeout=connect_timeout)
