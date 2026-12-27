@@ -1,3 +1,4 @@
+import re
 import structlog
 import time
 from typing import Dict, Any, Optional
@@ -11,6 +12,16 @@ from app.ai.reasoning.prompts.risk_prompt import RISK_PROMPT
 from app.ai.reasoning.prompts.dependency_prompt import DEPENDENCY_PROMPT
 
 logger = structlog.get_logger(__name__)
+
+_DELIMITER_TAG_RE = re.compile(
+    r"<\s*(/?)\s*(user_query|codebase_context|graph_data|code_snippets|git_history|vector_chunks)\s*>",
+    re.IGNORECASE,
+)
+
+
+def _neutralize_delimiters(text: Any) -> str:
+    """Escape XML wrapper tag names so untrusted input cannot break out of prompt delimiters."""
+    return _DELIMITER_TAG_RE.sub(lambda m: f"&lt;{m.group(1)}{m.group(2)}&gt;", str(text))
 
 class ReasoningResult(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -43,17 +54,17 @@ class AIReasoningEngine:
         # to the <user_query> block and cannot override the system prompt context.
         context_str = (
             f"<codebase_context>\n"
-            f"  <graph_data>{context.graph_data}</graph_data>\n"
-            f"  <code_snippets>{context.code_snippets}</code_snippets>\n"
-            f"  <git_history>{context.git_history}</git_history>\n"
-            f"  <vector_chunks>{context.vector_chunks}</vector_chunks>\n"
+            f"  <graph_data>{_neutralize_delimiters(context.graph_data)}</graph_data>\n"
+            f"  <code_snippets>{_neutralize_delimiters(context.code_snippets)}</code_snippets>\n"
+            f"  <git_history>{_neutralize_delimiters(context.git_history)}</git_history>\n"
+            f"  <vector_chunks>{_neutralize_delimiters(context.vector_chunks)}</vector_chunks>\n"
             f"</codebase_context>"
         )
-        
+
         if self.llm:
             messages = [
                 Message(role="system", content=system_prompt),
-                Message(role="user", content=f"{context_str}\n\n<user_query>{query}</user_query>")
+                Message(role="user", content=f"{context_str}\n\n<user_query>{_neutralize_delimiters(query)}</user_query>")
             ]
             response = await self.llm.generate(messages)
             latency = int((time.time() - start_time) * 1000)

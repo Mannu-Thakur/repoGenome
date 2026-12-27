@@ -22,12 +22,16 @@ class SymbolRepository(BaseRepository[Symbol]):
         return result.rowcount
     
     async def search_by_name(self, version_id: UUID, query: str, limit: int) -> list[Symbol]:
-        # Using simple ilike. Assuming pg_trgm index would be used if query doesn't start with wildcard
+        clean_q = (query or "").strip()
+        if not clean_q:
+            return []
+        escaped_q = clean_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        safe_limit = max(1, min(int(limit), 500))
         result = await self.session.execute(
             select(Symbol)
             .where(Symbol.repository_version_id == version_id)
-            .where(Symbol.name.ilike(f'%{query}%'))
-            .limit(limit)
+            .where(Symbol.name.ilike(f'%{escaped_q}%', escape='\\'))
+            .limit(safe_limit)
         )
         return list(result.scalars().all())
     

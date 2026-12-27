@@ -40,6 +40,8 @@ class CitationBuilder:
             file_path = match.group(1).strip()
             start = int(match.group(2))
             end = int(match.group(3)) if match.group(3) else start
+            if end < start:
+                start, end = end, start
             key = (file_path, start, end)
             if key in seen:
                 continue

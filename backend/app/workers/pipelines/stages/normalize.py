@@ -26,6 +26,7 @@ class NormalizeStage(BasePipelineStage):
             if changed_set:
                 changed_filter = changed_set
 
+        workspace_real = os.path.realpath(workspace)
         files: list[str] = []
         for root, dirnames, filenames in os.walk(workspace):
             dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
@@ -34,6 +35,13 @@ class NormalizeStage(BasePipelineStage):
                 if ext not in SUPPORTED_EXTENSIONS:
                     continue
                 abs_path = os.path.join(root, filename)
+                if os.path.islink(abs_path):
+                    continue
+                try:
+                    if os.path.commonpath([workspace_real, os.path.realpath(abs_path)]) != workspace_real:
+                        continue
+                except ValueError:
+                    continue
                 rel_path = os.path.relpath(abs_path, workspace).replace("\\", "/")
                 if changed_filter is not None and rel_path not in changed_filter:
                     continue

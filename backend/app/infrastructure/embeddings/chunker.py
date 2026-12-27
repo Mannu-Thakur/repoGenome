@@ -1,14 +1,15 @@
+import hashlib
 from app.analysis.symbols.models import ParsedFile, Symbol
+
 
 class SemanticChunker:
     def chunk_file(self, parsed_file: ParsedFile, source_code: str) -> list[dict]:
         chunks = []
+        lines = source_code.splitlines()
         for symbol in parsed_file.symbols:
-            lines = source_code.splitlines()
             start = max(0, symbol.start_line - 1)
             end = min(len(lines), symbol.end_line)
             content = '\n'.join(lines[start:end])
-            import hashlib
             content_hash = hashlib.sha256(content.encode()).hexdigest()
             chunks.append({
                 'source_type': symbol.symbol_type.value,

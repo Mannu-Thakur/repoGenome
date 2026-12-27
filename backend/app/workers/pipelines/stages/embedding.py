@@ -1,3 +1,4 @@
+import math
 from types import SimpleNamespace
 import uuid
 import structlog
@@ -101,7 +102,20 @@ class EmbeddingStage(BasePipelineStage):
                 dialect_name = ""
 
             if vectors and dialect_name == "postgresql":
+                if len(vectors) != len(chunks):
+                    logger.warning(
+                        "Embedding vector count does not match chunk count",
+                        vectors=len(vectors),
+                        chunks=len(chunks),
+                    )
                 for chunk, vec in zip(chunks, vectors):
+                    clean_vec = [float(x) for x in vec]
+                    if not all(math.isfinite(x) for x in clean_vec):
+                        logger.warning(
+                            "Skipping document_chunk with non-finite embedding value",
+                            file_path=chunk["metadata"].get("file_path", ""),
+                        )
+                        continue
                     await session.execute(
                         text(
                             """
@@ -114,7 +128,7 @@ class EmbeddingStage(BasePipelineStage):
                             "version_id": version_uuid,
                             "file_path": chunk["metadata"].get("file_path", ""),
                             "content": chunk["content"],
-                            "embedding": "[" + ",".join(str(float(x)) for x in vec) + "]",
+                            "embedding": "[" + ",".join(str(x) for x in clean_vec) + "]",
                         },
                     )
             await session.flush()

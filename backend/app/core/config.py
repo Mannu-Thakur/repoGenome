@@ -34,6 +34,7 @@ class GitHubSettings(BaseSettings):
     app_webhook_secret: str | None = None
     client_id: str | None = None
     client_secret: str | None = None
+    oauth_redirect_uri: str = 'http://localhost:8000/api/v1/auth/github/callback'
 
     @property
     def app_private_key(self) -> str | None:

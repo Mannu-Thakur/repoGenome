@@ -1,3 +1,4 @@
+import math
 from typing import Any, Dict, List, Optional
 import uuid
 import structlog
@@ -33,7 +34,15 @@ class VectorRetriever:
             return []
 
         logger.info("Retrieving similar chunks from pgvector", top_k=top_k)
-        vec_literal = "[" + ",".join(str(float(x)) for x in embedding) + "]"
+        try:
+            clean_floats = [float(x) for x in embedding]
+        except (TypeError, ValueError):
+            logger.warning("Skipping vector search with non-numeric embedding")
+            return []
+        if not all(math.isfinite(x) for x in clean_floats):
+            logger.warning("Skipping vector search with non-finite embedding value")
+            return []
+        vec_literal = "[" + ",".join(str(x) for x in clean_floats) + "]"
         safe_top_k = max(1, min(int(top_k), 50))
 
         if repository_version_id is not None:

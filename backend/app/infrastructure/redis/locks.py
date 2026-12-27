@@ -17,20 +17,27 @@ class DistributedLock:
         """
     
     async def acquire(self, timeout_ms: int = 5000) -> bool:
-        self._token = secrets.token_hex(16)
         client = get_redis_client()
-        deadline = time.monotonic() + timeout_ms / 1000
-        while time.monotonic() < deadline:
-            ok = await client.set(self.key, self._token, nx=True, px=self.ttl_ms)
+        if client is None:
+            self._token = None
+            return False
+        token = secrets.token_hex(16)
+        self._token = token
+        deadline = time.monotonic() + max(0, timeout_ms) / 1000
+        while True:
+            ok = await client.set(self.key, token, nx=True, px=self.ttl_ms)
             if ok:
                 return True
+            if time.monotonic() >= deadline:
+                self._token = None
+                return False
             await asyncio.sleep(0.1)
-        return False
-    
+
     async def release(self) -> None:
         if self._token:
             client = get_redis_client()
-            await client.eval(self.LUA_RELEASE_SCRIPT, 1, self.key, self._token)
+            if client is not None:
+                await client.eval(self.LUA_RELEASE_SCRIPT, 1, self.key, self._token)
             self._token = None
     
     async def __aenter__(self):

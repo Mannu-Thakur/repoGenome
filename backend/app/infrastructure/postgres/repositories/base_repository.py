@@ -33,14 +33,16 @@ class BaseRepository(Generic[T]):
         return obj
     
     async def update(self, id: UUID, **kwargs: Any) -> T | None:
+        if not kwargs:
+            return await self.get_by_id(id)
         await self.session.execute(
             update(self.model).where(self.model.id == id).values(**kwargs)
         )
         return await self.get_by_id(id)
-    
+
     async def delete(self, id: UUID) -> bool:
         result = await self.session.execute(delete(self.model).where(self.model.id == id))
-        return result.rowcount > 0
+        return (result.rowcount or 0) > 0
     
     async def count(self, **filters: Any) -> int:
         query = select(func.count()).select_from(self.model)

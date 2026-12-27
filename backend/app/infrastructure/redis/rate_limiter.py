@@ -1,5 +1,7 @@
-from app.infrastructure.redis.client import get_redis_client
+import secrets
 import time
+from app.infrastructure.redis.client import get_redis_client
+
 
 class RateLimiter:
     LUA_SCRIPT = """
@@ -7,32 +9,41 @@ class RateLimiter:
         local limit = tonumber(ARGV[1])
         local window = tonumber(ARGV[2])
         local now = tonumber(ARGV[3])
-        
-        redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+        local member = ARGV[4]
+
+        redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
         local count = redis.call('ZCARD', key)
-        
+
         if count < limit then
-            redis.call('ZADD', key, now, now)
-            redis.call('EXPIRE', key, window)
+            redis.call('ZADD', key, now, member)
+            redis.call('EXPIRE', key, math.max(1, math.ceil(window)))
             return 1
         else
             return 0
         end
     """
-    
+
     def __init__(self):
         self._script = None
+        self._script_pool = None
 
     async def _get_script(self, client):
-        if self._script is None:
+        pool = getattr(client, 'connection_pool', None)
+        if self._script is None or self._script_pool is not pool:
             self._script = client.register_script(self.LUA_SCRIPT)
+            self._script_pool = pool
         return self._script
 
     async def is_allowed(self, key: str, limit: int, window: int) -> bool:
+        """Sliding-window rate check; fails open when Redis is unconfigured."""
         client = get_redis_client()
+        if client is None:
+            return True
         script = await self._get_script(client)
-        now = int(time.time())
-        result = await script(keys=[key], args=[limit, window, now])
+        now = time.time()
+        member = f"{now:.6f}:{secrets.token_hex(6)}"
+        result = await script(keys=[key], args=[int(limit), max(1, int(window)), now, member])
         return result == 1
+
 
 rate_limiter = RateLimiter()
