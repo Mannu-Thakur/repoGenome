@@ -16,7 +16,7 @@ class RiskCalculator:
         fan_in = int(metrics.get("fan_in", 0.0))
         fan_out = int(metrics.get("fan_out", 0.0))
         centrality = metrics.get("centrality", 0.0)
-        coverage = metrics.get("test_coverage", 1.0)
+        coverage = max(0.0, min(1.0, float(metrics.get("test_coverage", 1.0))))
 
         findings.extend(self.rule_engine.evaluate_complexity(target_id, target_type, complexity))
         findings.extend(self.rule_engine.evaluate_churn(target_id, target_type, churn))
@@ -24,18 +24,18 @@ class RiskCalculator:
         findings.extend(self.rule_engine.evaluate_coverage(target_id, target_type, coverage))
 
         weights = self.policy.get_weights()
-        
+
         factors = {
-            "complexity": min(100.0, complexity * 5.0) * weights["complexity"],
-            "coupling": min(100.0, (fan_in + fan_out) * 5.0) * weights["coupling"],
-            "churn": min(100.0, churn * 10.0) * weights["churn"],
-            "centrality": min(100.0, centrality * 100.0) * weights["centrality"],
-            "test_gap": max(0.0, 100.0 - (coverage * 100.0)) * weights["test_gap"]
+            "complexity": min(100.0, max(0.0, complexity * 5.0)) * weights.get("complexity", 0.0),
+            "coupling": min(100.0, max(0.0, (fan_in + fan_out) * 5.0)) * weights.get("coupling", 0.0),
+            "churn": min(100.0, max(0.0, churn * 10.0)) * weights.get("churn", 0.0),
+            "centrality": min(100.0, max(0.0, centrality * 100.0)) * weights.get("centrality", 0.0),
+            "test_gap": max(0.0, 100.0 - (coverage * 100.0)) * weights.get("test_gap", 0.0)
         }
 
         base_score = sum(factors.values())
         total_impact = sum(f.score_impact for f in findings)
-        overall_score = min(100.0, base_score + total_impact)
+        overall_score = max(0.0, min(100.0, base_score + total_impact))
 
         explanation = RiskExplanation(
             base_score=base_score,

@@ -65,7 +65,10 @@ async def upload_repository_archive(
 
     max_bytes = settings.security.max_upload_size_mb * 1024 * 1024
     temp_root = Path(tempfile.mkdtemp(prefix="repogenome_upload_"))
-    archive_path = temp_root / Path(filename).name
+    safe_filename = Path(filename).name
+    if safe_filename in {"", ".", ".."}:
+        safe_filename = "upload.zip"
+    archive_path = temp_root / safe_filename
     extracted_dir = Path(tempfile.mkdtemp(prefix="repogenome_extract_"))
     total_written = 0
 
@@ -79,6 +82,8 @@ async def upload_repository_archive(
                 if total_written > max_bytes:
                     raise HTTPException(status_code=413, detail="Uploaded archive exceeds maximum size limit")
                 out.write(chunk)
+        if total_written == 0:
+            raise HTTPException(status_code=400, detail="Uploaded archive is empty")
 
         repo_name = (name or Path(filename).stem or "uploaded-repo").strip()
         repo = await service.create_repository_from_archive(

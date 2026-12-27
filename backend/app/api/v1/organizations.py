@@ -204,7 +204,7 @@ async def invite_member(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can assign the owner role")
 
     user_repo = UserRepository(db)
-    user = await user_repo.get_by_email(member_in.email.strip())
+    user = await user_repo.get_by_email(member_in.email.strip().lower())
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User with this email was not found")
 

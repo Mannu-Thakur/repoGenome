@@ -27,8 +27,10 @@ async def list_audit_events(
             raise HTTPException(status_code=422, detail="Invalid organization ID")
         org_repo = OrganizationRepository(db)
         role = await org_repo.get_user_role(org_uuid, current_user.id)
-        if role is None:
+        if role is None and not current_user.is_superuser:
             raise HTTPException(status_code=403, detail="Not a member of this organization")
+        if current_user.is_superuser and not await org_repo.get_by_id(org_uuid):
+            raise HTTPException(status_code=404, detail="Organization not found")
         filters["organization_id"] = org_uuid
     else:
         filters["user_id"] = current_user.id

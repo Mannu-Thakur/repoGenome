@@ -1,6 +1,8 @@
+from collections import deque
 import networkx as nx
 from typing import List, Dict, Set, Tuple, Optional
 from app.analysis.impact.models import ImpactResult, BlastRadius, AffectedComponent, TestImpact
+
 
 class ImpactAnalysisEngine:
     def __init__(self, graph: nx.DiGraph, criticality_map: Optional[Dict[str, float]] = None):
@@ -8,10 +10,11 @@ class ImpactAnalysisEngine:
         self.criticality_map = criticality_map or {}
 
     def analyze_impact(self, target_node: str, max_depth: int = 5) -> ImpactResult:
+        safe_depth = max(0, int(max_depth))
         if target_node not in self.graph:
             return ImpactResult(
                 target_id=target_node,
-                blast_radius=BlastRadius(total_affected_nodes=0, max_depth=max_depth, components=[]),
+                blast_radius=BlastRadius(total_affected_nodes=0, max_depth=safe_depth, components=[]),
                 affected_apis=[],
                 affected_db_tables=[],
                 affected_tests=[],
@@ -19,19 +22,23 @@ class ImpactAnalysisEngine:
             )
 
         affected_nodes: Dict[str, Tuple[List[str], float]] = {}
-        queue = [(target_node, [target_node], 1.0)] 
+        queue = deque([(target_node, [target_node], 1.0)])
         visited = {target_node}
-        
+
         while queue:
-            current_node, path, confidence = queue.pop(0)
-            if len(path) - 1 >= max_depth:
+            current_node, path, confidence = queue.popleft()
+            if len(path) - 1 >= safe_depth:
                 continue
-                
+
             for neighbor in self.graph.predecessors(current_node):
                 if neighbor not in visited:
                     visited.add(neighbor)
-                    edge_weight = self.graph[neighbor][current_node].get('weight', 1.0)
-                    new_confidence = max(0.1, min(1.0, confidence * (1.0 / max(1.0, float(edge_weight)))))
+                    raw_weight = self.graph[neighbor][current_node].get('weight', 1.0)
+                    try:
+                        edge_weight = float(raw_weight)
+                    except (TypeError, ValueError):
+                        edge_weight = 1.0
+                    new_confidence = max(0.1, min(1.0, confidence * (1.0 / max(1.0, edge_weight))))
                     new_path = path + [neighbor]
                     affected_nodes[neighbor] = (new_path, new_confidence)
                     queue.append((neighbor, new_path, new_confidence))
@@ -64,7 +71,7 @@ class ImpactAnalysisEngine:
 
         blast_radius = BlastRadius(
             total_affected_nodes=len(components),
-            max_depth=max_depth,
+            max_depth=safe_depth,
             components=components
         )
         

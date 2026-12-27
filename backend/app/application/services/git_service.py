@@ -7,10 +7,20 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.domain.models import Repository, RepositorySource
 from app.infrastructure.git.analyzer import GitAnalyzer
 
 logger = structlog.get_logger(__name__)
+
+
+def _is_within_workspace_root(candidate: Path) -> bool:
+    try:
+        root = os.path.realpath(settings.workers.workspace_root)
+        target = os.path.realpath(str(candidate))
+        return os.path.commonpath([root, target]) == root
+    except ValueError:
+        return False
 
 
 class GitService:
@@ -38,7 +48,9 @@ class GitService:
 
         candidates: List[Path] = []
         if source and source.source_url and os.path.isdir(source.source_url):
-            candidates.append(Path(source.source_url))
+            src_path = Path(source.source_url)
+            if settings.app_env != "production" or _is_within_workspace_root(src_path):
+                candidates.append(src_path)
         elif repo.name == "repoGenome/backend":
             candidates.append(Path(__file__).resolve().parents[4])
 
@@ -56,8 +68,8 @@ class GitService:
             return []
 
         def _read_commits() -> List[Dict[str, Any]]:
-            analyzer = GitAnalyzer(git_dir)
-            commits = analyzer.get_commits("HEAD", max_count=min(max(max_count, 1), 200))
+            with GitAnalyzer(git_dir) as analyzer:
+                commits = analyzer.get_commits("HEAD", max_count=min(max(max_count, 1), 200))
             return [
                 {
                     "sha": c.sha,
@@ -87,22 +99,22 @@ class GitService:
             return []
 
         def _compute() -> List[Dict[str, Any]]:
-            analyzer = GitAnalyzer(git_dir)
-            commits = analyzer.get_commits("HEAD", max_count=100)
-            file_set = []
-            seen = set()
-            for c in commits:
-                for f in c.files_changed:
-                    if f not in seen:
-                        seen.add(f)
-                        file_set.append(f)
+            with GitAnalyzer(git_dir) as analyzer:
+                commits = analyzer.get_commits("HEAD", max_count=100)
+                file_set = []
+                seen = set()
+                for c in commits:
+                    for f in c.files_changed:
+                        if f not in seen:
+                            seen.add(f)
+                            file_set.append(f)
+                        if len(file_set) >= 50:
+                            break
                     if len(file_set) >= 50:
                         break
-                if len(file_set) >= 50:
-                    break
-            if not file_set:
-                return []
-            churn_map = analyzer.compute_file_churn(file_set, days=days)
+                if not file_set:
+                    return []
+                churn_map = analyzer.compute_file_churn(file_set, days=days)
             hotspots = [
                 {
                     "file_path": path,

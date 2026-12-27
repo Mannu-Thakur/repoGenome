@@ -14,13 +14,14 @@ class AuthService:
         self.session = session
 
     async def register_user(self, user_in: RegisterRequest) -> User:
-        logger.bind(email=user_in.email)
+        normalized_email = str(user_in.email).strip().lower()
+        logger.bind(email=normalized_email)
         hashed_password = hash_password(user_in.password)
         user = User(
             id=uuid.uuid4(),
-            email=user_in.email,
+            email=normalized_email,
             hashed_password=hashed_password,
-            full_name=user_in.full_name,
+            full_name=user_in.full_name.strip(),
             is_active=True
         )
         self.session.add(user)
@@ -31,7 +32,8 @@ class AuthService:
 
     async def authenticate_user(self, email: str, password: str) -> Optional[User]:
         from sqlalchemy import select
-        stmt = select(User).where(User.email == email)
+        normalized_email = str(email).strip().lower()
+        stmt = select(User).where(User.email == normalized_email)
         result = await self.session.execute(stmt)
         user = result.scalars().first()
         if not user or not user.hashed_password:

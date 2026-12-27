@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 import uuid
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from app.infrastructure.postgres.session import get_db
@@ -11,7 +11,7 @@ from app.domain.models import ApiKey
 router = APIRouter()
 
 class UserUpdate(BaseModel):
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, min_length=1, max_length=255)
 
 class APIKeyResponse(BaseModel):
     id: str
@@ -31,8 +31,11 @@ async def update_my_profile(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    if profile_update.full_name:
-        current_user.full_name = profile_update.full_name
+    if profile_update.full_name is not None:
+        clean_name = profile_update.full_name.strip()
+        if not clean_name:
+            raise HTTPException(status_code=422, detail="Full name cannot be empty")
+        current_user.full_name = clean_name
         db.add(current_user)
         await db.commit()
     return {
@@ -63,7 +66,7 @@ async def list_api_keys(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(ApiKey).where(ApiKey.user_id == current_user.id)
+    stmt = select(ApiKey).where(ApiKey.user_id == current_user.id).order_by(ApiKey.created_at.desc())
     result = await db.execute(stmt)
     keys = result.scalars().all()
     return [

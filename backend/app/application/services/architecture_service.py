@@ -79,6 +79,7 @@ class ArchitectureService:
         return graph, symbols_by_id, files_map
 
     async def get_metrics(self, repository_id: uuid.UUID, top_n: int = 10) -> Dict[str, Any]:
+        safe_top_n = max(1, min(int(top_n), 100))
         graph, symbols_by_id, files_map = await self._load_graph_context(repository_id)
         node_count = graph.number_of_nodes()
         edge_count = graph.number_of_edges()
@@ -122,15 +123,15 @@ class ArchitectureService:
                 **_node_entry(nid, deg),
                 "betweenness": round(float(betweenness.get(nid, 0.0)), 4),
             }
-            for nid, deg in sorted(degree.items(), key=lambda kv: kv[1], reverse=True)[:top_n]
+            for nid, deg in sorted(degree.items(), key=lambda kv: kv[1], reverse=True)[:safe_top_n]
         ]
         top_fan_in = [
             _node_entry(nid, val)
-            for nid, val in sorted(fan_in.items(), key=lambda kv: kv[1], reverse=True)[:top_n]
+            for nid, val in sorted(fan_in.items(), key=lambda kv: kv[1], reverse=True)[:safe_top_n]
         ]
         top_fan_out = [
             _node_entry(nid, val)
-            for nid, val in sorted(fan_out.items(), key=lambda kv: kv[1], reverse=True)[:top_n]
+            for nid, val in sorted(fan_out.items(), key=lambda kv: kv[1], reverse=True)[:safe_top_n]
         ]
 
         cycle_groups = [

@@ -10,7 +10,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   const handleCopy = (code: string, index: number) => {
-    navigator.clipboard.writeText(code);
+    navigator.clipboard?.writeText(code).catch(() => {});
     setCopiedIndex(index);
     setTimeout(() => setCopiedIndex(null), 2000);
   };
@@ -68,8 +68,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
       const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (linkMatch) {
         const href = linkMatch[2].trim();
-        // Prevent javascript: XSS vectors
-        const isSafeUrl = /^https?:\/\//i.test(href) || href.startsWith('/') || href.startsWith('#');
+        // Prevent javascript: and protocol-relative // XSS/open-redirect vectors
+        const isSafeUrl =
+          /^https?:\/\//i.test(href) ||
+          (href.startsWith('/') && !href.startsWith('//')) ||
+          href.startsWith('#');
         return (
           <a
             key={i}

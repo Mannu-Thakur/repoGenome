@@ -3,6 +3,6 @@ export function escapeCsvCell(value: unknown): string {
     return `"${value}"`;
   }
   const raw = String(value ?? '').replace(/[\r\n]+/g, ' ');
-  const neutralized = /^[=+\-@\t]/.test(raw) ? `'${raw}` : raw;
+  const neutralized = /^\s*[=+\-@\t]/.test(raw) ? `'${raw}` : raw;
   return `"${neutralized.replace(/"/g, '""')}"`;
 }

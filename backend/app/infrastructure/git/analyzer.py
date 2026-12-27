@@ -19,12 +19,22 @@ def _validate_rev(value: str, label: str = "revision") -> str:
 class GitAnalyzer:
     def __init__(self, repo_path: Path):
         self.repo = git.Repo(str(repo_path))
-    
+
+    def close(self) -> None:
+        self.repo.close()
+
+    def __enter__(self) -> "GitAnalyzer":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
     def get_commits(self, branch: str, max_count: int = 1000) -> list[CommitData]:
         """Read real commit history from git object store."""
         safe_branch = _validate_rev(branch, "branch")
+        safe_max = max(1, min(int(max_count), 10000))
         commits = []
-        for commit in self.repo.iter_commits(safe_branch, max_count=max_count):
+        for commit in self.repo.iter_commits(safe_branch, max_count=safe_max):
             commits.append(CommitData(
                 commit_hash=commit.hexsha,
                 short_sha=commit.hexsha[:7],
@@ -38,12 +48,16 @@ class GitAnalyzer:
                 is_merge=len(commit.parents) > 1,
             ))
         return commits
-    
+
     def compute_file_churn(self, file_paths: list[str], days: int = 90) -> dict[str, FileChurn]:
         """Compute real churn metrics per file from git log."""
-        since = f'--since={days} days ago'
+        safe_days = max(1, min(int(days), 3650))
+        since = f'--since={safe_days} days ago'
         churn_map = {}
         for path in file_paths:
+            if not path or "\x00" in path or path.startswith("-"):
+                churn_map[path] = FileChurn(file_path=path, commit_count=0, author_count=0)
+                continue
             try:
                 log = self.repo.git.log(since, '--follow', '--format=%H', '--', path)
                 commit_shas = [s for s in log.strip().split('\n') if s]

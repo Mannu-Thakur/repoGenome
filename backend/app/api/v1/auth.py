@@ -3,6 +3,7 @@ import time
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.audit_service import AuditService
@@ -85,31 +86,37 @@ class RefreshTokenRequest(BaseModel):
 
 @router.post("/register")
 async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
+    normalized_email = str(user_in.email).strip().lower()
     user_repo = UserRepository(db)
-    if await user_repo.email_exists(user_in.email):
+    if await user_repo.email_exists(normalized_email):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
 
     hashed_pwd = hash_password(user_in.password)
-    user = await user_repo.create(
-        email=user_in.email,
-        hashed_password=hashed_pwd,
-        full_name=user_in.full_name,
-    )
-    await AuditService(db).create_audit_log(
-        "auth.register",
-        {"email": user.email},
-        user_id=user.id,
-        resource_type="user",
-        resource_id=str(user.id),
-    )
-    await db.commit()
+    try:
+        user = await user_repo.create(
+            email=normalized_email,
+            hashed_password=hashed_pwd,
+            full_name=user_in.full_name.strip(),
+        )
+        await AuditService(db).create_audit_log(
+            "auth.register",
+            {"email": user.email},
+            user_id=user.id,
+            resource_type="user",
+            resource_id=str(user.id),
+        )
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
     return {"id": str(user.id), "email": user.email, "full_name": user.full_name}
 
 
 @router.post("/login", response_model=TokenResponse)
 async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
+    normalized_email = str(credentials.email).strip().lower()
     user_repo = UserRepository(db)
-    user = await user_repo.get_by_email(credentials.email)
+    user = await user_repo.get_by_email(normalized_email)
     if not user or not user.hashed_password or not verify_password(credentials.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
     if not user.is_active:

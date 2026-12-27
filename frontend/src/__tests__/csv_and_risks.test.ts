@@ -11,6 +11,7 @@ test('escapeCsvCell neutralizes spreadsheet formula injection and preserves fini
   assert.equal(escapeCsvCell('-2+3'), `"'-2+3"`);
   assert.equal(escapeCsvCell('@evil'), `"'@evil"`);
   assert.equal(escapeCsvCell('\tleading'), `"'\tleading"`);
+  assert.equal(escapeCsvCell('  =1+1'), `"'  =1+1"`);
   assert.equal(escapeCsvCell(-42), `"-42"`);
   assert.equal(escapeCsvCell('line1\nline2'), `"line1 line2"`);
   assert.equal(escapeCsvCell('safe "value"'), `"safe ""value"""`);
