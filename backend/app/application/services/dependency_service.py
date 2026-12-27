@@ -16,6 +16,15 @@ from app.domain.models import (
 )
 
 logger = structlog.get_logger(__name__)
+_IN_CHUNK_SIZE = 400
+
+
+async def _fetch_by_ids(session: AsyncSession, model: Any, ids: list[uuid.UUID]) -> list[Any]:
+    rows: list[Any] = []
+    for start in range(0, len(ids), _IN_CHUNK_SIZE):
+        chunk = ids[start : start + _IN_CHUNK_SIZE]
+        rows.extend((await session.execute(select(model).where(model.id.in_(chunk)))).scalars().all())
+    return rows
 
 
 class DependencyService:
@@ -68,19 +77,11 @@ class DependencyService:
         symbols_map: Dict[uuid.UUID, Symbol] = {}
         files_map: Dict[uuid.UUID, str] = {}
         if sym_ids:
-            sym_rows = list(
-                (await self.session.execute(select(Symbol).where(Symbol.id.in_(list(sym_ids)))))
-                .scalars()
-                .all()
-            )
+            sym_rows = await _fetch_by_ids(self.session, Symbol, list(sym_ids))
             symbols_map = {s.id: s for s in sym_rows}
             file_ids = list({s.file_id for s in sym_rows if s.file_id})
             if file_ids:
-                file_rows = list(
-                    (await self.session.execute(select(FileRecord).where(FileRecord.id.in_(file_ids))))
-                    .scalars()
-                    .all()
-                )
+                file_rows = await _fetch_by_ids(self.session, FileRecord, file_ids)
                 files_map = {f.id: f.path for f in file_rows}
 
         outgoing_targets: Dict[uuid.UUID, List[Symbol]] = defaultdict(list)
@@ -180,7 +181,7 @@ class DependencyService:
         sym_ids = list({d.source_symbol_id for d in deps} | {d.target_symbol_id for d in deps})
         symbols_map = {
             str(s.id): s.name
-            for s in (await self.session.execute(select(Symbol).where(Symbol.id.in_(sym_ids)))).scalars().all()
+            for s in await _fetch_by_ids(self.session, Symbol, sym_ids)
         }
 
         import networkx as nx

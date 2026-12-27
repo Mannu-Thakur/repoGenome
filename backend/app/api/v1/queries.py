@@ -27,9 +27,12 @@ async def execute_query(
     current_user: Optional[User] = Depends(require_auth_in_production),
 ) -> FinalResponse:
     await ensure_repository_access(db, repository_id, current_user)
+    clean_query = request.query.strip()
+    if not clean_query:
+        raise HTTPException(status_code=422, detail="Query cannot be empty")
     try:
         response = await ai_service.process_query(
-            request.query,
+            clean_query,
             repository_id,
             user_id=current_user.id if current_user is not None else None,
         )

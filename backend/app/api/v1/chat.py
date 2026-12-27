@@ -71,6 +71,9 @@ async def _save_session_cache(session_id: uuid.UUID, repository_id: uuid.UUID) -
             await client.set(f"chat_session:{session_id}", str(repository_id), ex=86400)
     except Exception:
         pass
+    if len(SESSION_REPO_MAP) > 1000:
+        for k in list(SESSION_REPO_MAP.keys())[:200]:
+            SESSION_REPO_MAP.pop(k, None)
     SESSION_REPO_MAP[session_id] = repository_id
 
 
@@ -149,9 +152,9 @@ async def list_chat_sessions(
     if current_user is None:
         return [
             ChatSessionResponse(session_id=sid, repository_id=rid, title="Architecture Chat")
-            for sid, rid in list(SESSION_REPO_MAP.items())[:limit]
+            for sid, rid in list(SESSION_REPO_MAP.items())
             if rid == repository_id
-        ]
+        ][:limit]
 
     legacy_prefix = f"{SESSION_META_PREFIX}{repository_id}|%"
     rows = (
@@ -302,9 +305,12 @@ async def send_chat_message(
         raise HTTPException(status_code=404, detail="Chat session not found or missing repository_id")
     await ensure_repository_access(db, repo_id, current_user)
 
+    clean_message = request.message.strip()
+    if not clean_message:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
     try:
         response = await ai_service.process_query(
-            request.message,
+            clean_message,
             repo_id,
             user_id=current_user.id if current_user is not None else None,
         )
@@ -314,7 +320,7 @@ async def send_chat_message(
                     id=uuid.uuid4(),
                     session_id=session_id,
                     role="user",
-                    content=request.message,
+                    content=clean_message,
                 )
             )
             db.add(

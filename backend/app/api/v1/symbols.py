@@ -1,6 +1,6 @@
 from typing import Optional
 import uuid
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import User, ensure_repository_access, require_auth_in_production
 from app.infrastructure.postgres.session import get_db
@@ -14,7 +14,7 @@ def get_symbol_service(db: AsyncSession = Depends(get_db)) -> SymbolService:
 @router.get("")
 async def search_symbols(
     repository_id: uuid.UUID,
-    query: str = "",
+    query: str = Query(default="", max_length=255),
     service: SymbolService = Depends(get_symbol_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),

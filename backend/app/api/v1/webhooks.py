@@ -1,7 +1,7 @@
 from collections import deque
 import hmac
 import hashlib
-from typing import Dict, Any
+import json
 from fastapi import APIRouter, Request, HTTPException
 import structlog
 from app.core.config import settings
@@ -39,7 +39,7 @@ async def _is_duplicate_delivery(delivery_id: str | None) -> bool:
 
 
 @router.post("/github")
-async def github_webhook(request: Request, payload: Dict[str, Any]):
+async def github_webhook(request: Request):
     signature = request.headers.get("X-Hub-Signature-256")
     if not signature:
         raise HTTPException(status_code=400, detail="Missing signature")
@@ -59,7 +59,14 @@ async def github_webhook(request: Request, payload: Dict[str, Any]):
     elif settings.app_env == "production":
         raise HTTPException(status_code=503, detail="GitHub webhook secret not configured")
 
-    event = request.headers.get("X-GitHub-Event") or "unknown"
+    try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Webhook payload must be a JSON object")
+
+    event = (request.headers.get("X-GitHub-Event") or "unknown").strip() or "unknown"
     delivery_id = request.headers.get("X-GitHub-Delivery")
     if await _is_duplicate_delivery(delivery_id):
         logger.info("Ignoring duplicate GitHub webhook delivery", delivery_id=delivery_id, github_event=event)

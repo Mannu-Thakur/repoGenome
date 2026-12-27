@@ -86,7 +86,7 @@ export const createApiKey = () =>
   });
 
 export const revokeApiKey = (keyId: string) =>
-  apiFetch<{ message: string }>(`/users/me/api-keys/${keyId}`, {
+  apiFetch<{ message: string }>(`/users/me/api-keys/${encodeURIComponent(keyId)}`, {
     method: 'DELETE'
   });
 
@@ -100,29 +100,29 @@ export const createOrganization = (data: { name: string; slug?: string }) =>
   });
 
 export const listOrgMembers = (orgId: string) =>
-  apiFetch<OrgMemberItem[]>(`/organizations/${orgId}/members`);
+  apiFetch<OrgMemberItem[]>(`/organizations/${encodeURIComponent(orgId)}/members`);
 
 export const inviteOrgMember = (orgId: string, data: { email: string; role: string }) =>
-  apiFetch<OrgMemberItem & { message: string }>(`/organizations/${orgId}/members`, {
+  apiFetch<OrgMemberItem & { message: string }>(`/organizations/${encodeURIComponent(orgId)}/members`, {
     method: 'POST',
     body: JSON.stringify(data)
   });
 
 export const removeOrgMember = (orgId: string, userId: string) =>
-  apiFetch<{ message: string }>(`/organizations/${orgId}/members/${userId}`, {
+  apiFetch<{ message: string }>(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, {
     method: 'DELETE'
   });
 
 export const listOrgProjects = (orgId: string) =>
-  apiFetch<ProjectItem[]>(`/organizations/${orgId}/projects`);
+  apiFetch<ProjectItem[]>(`/organizations/${encodeURIComponent(orgId)}/projects`);
 
 export const createOrgProject = (orgId: string, data: { name: string; description?: string }) =>
-  apiFetch<ProjectItem>(`/organizations/${orgId}/projects`, {
+  apiFetch<ProjectItem>(`/organizations/${encodeURIComponent(orgId)}/projects`, {
     method: 'POST',
     body: JSON.stringify(data)
   });
 
 export const deleteOrgProject = (orgId: string, projectId: string) =>
-  apiFetch<{ message: string }>(`/organizations/${orgId}/projects/${projectId}`, {
+  apiFetch<{ message: string }>(`/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}`, {
     method: 'DELETE'
   });

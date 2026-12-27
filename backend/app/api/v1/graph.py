@@ -105,9 +105,12 @@ async def get_graph_nodes(
     file_ids = list(set([s.file_id for s in symbols if s.file_id]))
     files_map = {}
     if file_ids:
-        files_stmt = select(FileRecord).where(FileRecord.id.in_(file_ids))
-        file_recs = list((await db.execute(files_stmt)).scalars().all())
-        files_map = {f.id: f.path for f in file_recs}
+        chunk_size = 400
+        for start in range(0, len(file_ids), chunk_size):
+            f_chunk = file_ids[start : start + chunk_size]
+            files_stmt = select(FileRecord).where(FileRecord.id.in_(f_chunk))
+            for f in (await db.execute(files_stmt)).scalars().all():
+                files_map[f.id] = f.path
 
     symbol_dict = {str(s.id): s for s in symbols}
 
