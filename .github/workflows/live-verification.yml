@@ -1,0 +1,124 @@
+name: Live repository verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/live-verification.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-repository-verification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    env:
+      APP_ENV: development
+      DATABASE_URL: sqlite+aiosqlite:////tmp/repogenome-live.db
+      REDIS_URL: ''
+      OTEL_ENABLED: 'false'
+      LLM_API_KEY: ''
+      EMBEDDING_API_KEY: ''
+      SHALLOW_CLONE_DEPTH: '100'
+      PYTHONUNBUFFERED: '1'
+      RG_UI_URL: http://127.0.0.1:5173
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install application and browser dependencies
+        run: |
+          python -m pip install ./backend
+          npm --prefix frontend ci
+          cd frontend
+          npx playwright install --with-deps chromium webkit
+      - name: Start isolated local application
+        run: |
+          mkdir -p "$RUNNER_TEMP/rg-live"
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/rg-live/backend.log" 2>&1 &
+          npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/rg-live/frontend.log" 2>&1 &
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/health/ready >/dev/null && curl -fsS http://127.0.0.1:5173/ >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Import real public repository
+        id: ingest
+        run: |
+          python - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          import httpx
+
+          directory = Path(os.environ['RUNNER_TEMP']) / 'rg-live'
+          with httpx.Client(base_url='http://127.0.0.1:8000/api/v1', timeout=30) as client:
+              response = client.post('/repositories', json={
+                  'name': 'repoGenome (GitHub)', 'source_type': 'github',
+                  'source_url': 'https://github.com/Mannu-Thakur/repoGenome.git', 'branch': 'main',
+              })
+              response.raise_for_status()
+              rid = response.json()['id']
+              deadline = time.monotonic() + 300
+              while time.monotonic() < deadline:
+                  response = client.get(f'/repositories/{rid}/indexes?limit=1')
+                  response.raise_for_status()
+                  jobs = response.json()
+                  if jobs and jobs[0]['status'] in ('completed', 'failed', 'cancelled'):
+                      job = jobs[0]
+                      (directory / 'ingestion.json').write_text(json.dumps(job, indent=2))
+                      if job['status'] != 'completed':
+                          raise RuntimeError('Actual repository ingestion failed')
+                      break
+                  time.sleep(3)
+              else:
+                  raise TimeoutError('Actual repository ingestion timed out')
+              graph = client.get(f'/repositories/{rid}/graph/summary')
+              graph.raise_for_status()
+              history = client.get(f'/repositories/{rid}/git/commits')
+              history.raise_for_status()
+              assert graph.json()['nodes'] > 1000 and graph.json()['edges'] > 0 and history.json()
+              (directory / 'snapshot.json').write_text(json.dumps({'repository_id': rid, 'graph': graph.json(), 'commits': len(history.json()), 'commit_sha': job.get('commit_sha')}, indent=2))
+          with open(os.environ['GITHUB_ENV'], 'a') as target:
+              target.write(f'RG_REPOSITORY_ID={rid}\n')
+          PY
+      - name: Responsive live browser checks
+        working-directory: frontend
+        run: |
+          failed=0
+          for engine in chromium webkit; do
+            RG_BROWSER_ENGINE="$engine" RG_BROWSER_REPORT="$RUNNER_TEMP/rg-live/$engine.json" node scripts/live-repository-audit.mjs || failed=1
+          done
+          exit "$failed"
+      - name: Full two-hour real repository stability test
+        if: ${{ always() && steps.ingest.outcome == 'success' }}
+        run: |
+          python tools/live_soak.py --repository "$RG_REPOSITORY_ID" --seconds 7200 --output "$RUNNER_TEMP/rg-live/soak.jsonl"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads((Path(os.environ['RUNNER_TEMP']) / 'rg-live/soak.jsonl').read_text().splitlines()[-1])
+          assert report['complete'] and report['elapsed_s'] >= 7200 and report['failures'] == 0, report
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('## Two-hour real repository soak\n\n```json\n' + json.dumps(report, indent=2) + '\n```\n')
+          PY
+      - name: Preserve verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-repository-verification
+          path: ${{ runner.temp }}/rg-live/
+          retention-days: 14

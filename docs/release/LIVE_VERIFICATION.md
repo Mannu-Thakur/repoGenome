@@ -15,3 +15,9 @@ This checkpoint is not a public-launch approval. The live test used the actual p
 ## Remaining gates
 
 Production infrastructure (PostgreSQL, Redis, Neo4j, Celery) was unavailable; actual LLM/embedding provider credentials were not configured. Local SQLite and actual in-process job execution were used in development. Full responsive retest, two-hour soak, coverage/lint targets and enterprise acceptance remain outstanding. See the other release and test documents for earlier checkpoint scope. Do not treat this as production readiness.
+
+## Responsive retest (2026-12-31)
+
+The interrupted browser run was repeated against the real indexed GitHub snapshot after correcting the dynamic navigation selector. Chromium and WebKit each passed 42 checks: eight views at widths 320, 390, 768, 1024 and 1440 pixels, plus real graph pagination and commit history display. No unexpected browser page errors or document horizontal overflow were observed in these checks. This is a responsive functional test, not exhaustive visual or assistive-technology coverage.
+
+A fresh real read-only 7,200-second soak was started. Its result remains pending until a checkpoint explicitly records `complete: true`, elapsed time of at least 7,200 seconds and zero failures. The Live repository verification GitHub Actions workflow runs the same real-data browser and soak tests on an isolated hosted runner, retaining evidence as an artifact. The workflow uses an actual public repository and no mocked responses or paid model calls.
