@@ -1,138 +1,22 @@
-"""Typescript analyzer."""
-from typing import Any
-import tree_sitter
-try:
-    import tree_sitter_typescript
-except ImportError:
-    tree_sitter_typescript = None
+"""TypeScript and TSX use separate grammars but share ECMAScript extraction."""
 
-from app.analysis.parser.base import LanguageAnalyzer
+import tree_sitter
+
+from app.analysis.languages.javascript_analyzer import JavascriptAnalyzer
 from app.analysis.parser.registry import register_analyzer
-from app.analysis.symbols.models import (
-    CallRelation,
-    ImportRelation,
-    Location,
-    ResolutionStatus,
-    Symbol,
-    SymbolType,
-)
 
 
 @register_analyzer("typescript")
-class TypescriptAnalyzer(LanguageAnalyzer):
-    def __init__(self) -> None:
-        if tree_sitter_typescript:
-            self.lang = tree_sitter.Language(tree_sitter_typescript.language_typescript())
-            self.parser = tree_sitter.Parser(self.lang)
-        else:
-            self.lang = None
-            self.parser = None
+class TypescriptAnalyzer(JavascriptAnalyzer):
+    grammar = "typescript"
+    entry_point = "language_typescript"
 
-    def parse(self, source_code: str, file_path: str) -> Any:
+    def parse(self, source_code: str, file_path: str) -> tree_sitter.Tree | None:
         if self.parser is None:
             return None
-        return self.parser.parse(bytes(source_code, "utf8"))
+        if file_path.lower().endswith(".tsx"):
+            import tree_sitter_typescript
 
-    def _get_location(self, node: Any) -> Location:
-        return Location(
-            start_point=node.start_point,
-            end_point=node.end_point,
-            start_byte=node.start_byte,
-            end_byte=node.end_byte,
-        )
-
-    def extract_symbols(
-        self, tree: Any, source_code: str, file_path: str, repo_version_id: str
-    ) -> list[Symbol]:
-        symbols: list[Symbol] = []
-        source_bytes = source_code.encode("utf8")
-
-        def walk(node: Any, parent_name: str | None = None) -> None:
-            if node.type in ("class_declaration", "interface_declaration"):
-                name_node = node.child_by_field_name("name")
-                if name_node:
-                    name = source_bytes[name_node.start_byte : name_node.end_byte].decode("utf8")
-                    stype = SymbolType.INTERFACE if node.type == "interface_declaration" else SymbolType.CLASS
-                    symbols.append(
-                        Symbol(
-                            name=name,
-                            symbol_type=stype,
-                            location=self._get_location(node),
-                            file_path=file_path,
-                            repo_version_id=repo_version_id,
-                            code_snippet=source_bytes[node.start_byte : node.end_byte].decode("utf8"),
-                            parent_name=parent_name,
-                        )
-                    )
-                    for child in node.children:
-                        walk(child, name)
-            elif node.type in ("function_declaration", "method_definition"):
-                name_node = node.child_by_field_name("name")
-                if name_node:
-                    name = source_bytes[name_node.start_byte : name_node.end_byte].decode("utf8")
-                    sym_type = SymbolType.METHOD if parent_name else SymbolType.FUNCTION
-                    symbols.append(
-                        Symbol(
-                            name=name,
-                            symbol_type=sym_type,
-                            location=self._get_location(node),
-                            file_path=file_path,
-                            repo_version_id=repo_version_id,
-                            code_snippet=source_bytes[node.start_byte : node.end_byte].decode("utf8"),
-                            parent_name=parent_name,
-                        )
-                    )
-            else:
-                for child in node.children:
-                    walk(child, parent_name)
-
-        walk(tree.root_node)
-        return symbols
-
-    def extract_imports(self, tree: Any, source_code: str, file_path: str) -> list[ImportRelation]:
-        imports: list[ImportRelation] = []
-        source_bytes = source_code.encode("utf8")
-
-        def walk(node: Any) -> None:
-            if node.type == "import_statement":
-                src_node = node.child_by_field_name("source")
-                if src_node:
-                    mod_name = source_bytes[src_node.start_byte : src_node.end_byte].decode("utf8").strip("'\"")
-                    imports.append(
-                        ImportRelation(
-                            source_file=file_path,
-                            target_module=mod_name,
-                            imported_symbols=[],
-                            is_absolute=not mod_name.startswith("."),
-                            location=self._get_location(node),
-                            resolution_status=ResolutionStatus.UNRESOLVED,
-                        )
-                    )
-            for child in node.children:
-                walk(child)
-
-        walk(tree.root_node)
-        return imports
-
-    def extract_calls(self, tree: Any, source_code: str, file_path: str) -> list[CallRelation]:
-        calls: list[CallRelation] = []
-        source_bytes = source_code.encode("utf8")
-
-        def walk(node: Any) -> None:
-            if node.type == "call_expression":
-                func_node = node.child_by_field_name("function")
-                if func_node:
-                    func_name = source_bytes[func_node.start_byte : func_node.end_byte].decode("utf8")
-                    calls.append(
-                        CallRelation(
-                            source_file=file_path,
-                            caller_symbol=None,
-                            callee_name=func_name,
-                            location=self._get_location(node),
-                        )
-                    )
-            for child in node.children:
-                walk(child)
-
-        walk(tree.root_node)
-        return calls
+            language = tree_sitter.Language(tree_sitter_typescript.language_tsx())
+            return tree_sitter.Parser(language).parse(source_code.encode("utf8"))
+        return super().parse(source_code, file_path)

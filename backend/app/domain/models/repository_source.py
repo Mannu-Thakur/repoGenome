@@ -1,8 +1,13 @@
+from typing import TYPE_CHECKING
 import uuid
 from sqlalchemy import String, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.infrastructure.postgres.base import Base, UUIDMixin, TimestampMixin
 from app.domain.enums import SourceType
+
+if TYPE_CHECKING:
+    from app.domain.models import Repository, RepositoryBranch
+
 
 class RepositorySource(Base, UUIDMixin, TimestampMixin):
     __tablename__ = 'repository_sources'

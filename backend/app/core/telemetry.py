@@ -1,29 +1,42 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from opentelemetry.trace import Tracer
+
 try:
-    from opentelemetry import trace, metrics
+    from opentelemetry import trace
     from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
-    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
     from opentelemetry.sdk.resources import Resource
     OTEL_AVAILABLE = True
 except ImportError:
     OTEL_AVAILABLE = False
-    trace = None
 
-try:
-    from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
-except ImportError:
-    class DummyMetric:
-        def __init__(self, *args, **kwargs): pass
-        def labels(self, *args, **kwargs): return self
-        def inc(self, *args, **kwargs): pass
-        def observe(self, *args, **kwargs): pass
-        def set(self, *args, **kwargs): pass
-    Counter = Histogram = Gauge = DummyMetric
-    generate_latest = lambda: b""
-    CONTENT_TYPE_LATEST = "text/plain"
+# Export these names for the application's metrics endpoint.
+if TYPE_CHECKING:
+    from prometheus_client import Counter, Histogram, Gauge
+    from prometheus_client import generate_latest as generate_latest
+    from prometheus_client import CONTENT_TYPE_LATEST as CONTENT_TYPE_LATEST
+else:
+    try:
+        from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
+    except ImportError:
+        class DummyMetric:
+            def __init__(self, *args: object, **kwargs: object) -> None: pass
+            def labels(self, *args: object, **kwargs: object) -> DummyMetric: return self
+            def inc(self, *args: object, **kwargs: object) -> None: pass
+            def observe(self, *args: object, **kwargs: object) -> None: pass
+            def set(self, *args: object, **kwargs: object) -> None: pass
+
+        Counter = Histogram = Gauge = DummyMetric
+
+        def generate_latest() -> bytes:
+            return b""
+
+        CONTENT_TYPE_LATEST = "text/plain"
 
 repo_index_jobs_total = Counter('repo_index_jobs_total', 'Total index jobs', ['status'])
 repo_index_failures_total = Counter('repo_index_failures_total', 'Failed index jobs')
@@ -55,7 +68,7 @@ def setup_telemetry(endpoint: str, service_name: str, enabled: bool = True) -> N
     span_processor = BatchSpanProcessor(otlp_exporter)
     tracer_provider.add_span_processor(span_processor)
 
-def get_tracer(name: str):
-    if not OTEL_AVAILABLE or trace is None:
+def get_tracer(name: str) -> Tracer | None:
+    if not OTEL_AVAILABLE:
         return None
     return trace.get_tracer(name)

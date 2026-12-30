@@ -29,9 +29,12 @@ class OpenAIEmbeddingProvider:
     async def embed_batch(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        results = []
+        results: list[list[float]] = []
         for i in range(0, len(texts), self._batch_size):
             batch = texts[i:i + self._batch_size]
             response = await self._client.embeddings.create(model=self._model, input=batch)
-            results.extend([d.embedding for d in sorted(response.data, key=lambda x: x.index)])
+            ordered = sorted(response.data, key=lambda item: item.index)
+            if [item.index for item in ordered] != list(range(len(batch))):
+                raise RuntimeError("OpenAI returned incomplete or duplicate embedding indices")
+            results.extend(item.embedding for item in ordered)
         return results

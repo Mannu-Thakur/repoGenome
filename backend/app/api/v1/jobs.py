@@ -22,7 +22,7 @@ async def get_job(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     repo = IndexJobRepository(db)
     job = await repo.get(job_id)
     if not job:
@@ -36,7 +36,7 @@ async def cancel_job(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     repo = IndexJobRepository(db)
     existing = await repo.get(job_id)
     if not existing:

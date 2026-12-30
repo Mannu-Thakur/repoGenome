@@ -17,6 +17,7 @@ import {
   UserCircle2
 } from 'lucide-react';
 import useAppStore from '../../store/useAppStore';
+import { isJobActive } from '../../api/indexes';
 import { listRepositories } from '../../api/repos';
 import DocsModal from '../common/DocsModal';
 import Logo from '../common/Logo';
@@ -43,22 +44,25 @@ export const Navbar: React.FC = () => {
   const themeMode = useAppStore((state) => state.themeMode);
   const setThemeMode = useAppStore((state) => state.setThemeMode);
   const wsConnected = useAppStore((state) => state.wsConnected);
+  const onRepositories = useAppStore(state => state.activeTab === 'repositories');
   const token = useAppStore((state) => state.token);
 
   useEffect(() => {
+    if (onRepositories) return;
+    const initial = useAppStore.getState().repositories;
     let isMounted = true;
     listRepositories()
       .then((data) => {
-        if (isMounted && Array.isArray(data) && data.length > 0) {
+        if (isMounted && useAppStore.getState().repositories === initial && Array.isArray(data)) {
           setRepositories(data);
-          if (!activeRepository) {
+          if (!useAppStore.getState().activeRepository && data.length) {
             setActiveRepository(data[0]);
           }
         }
       })
       .catch(() => {});
     return () => { isMounted = false; };
-  }, []);
+  }, [token, onRepositories]);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
@@ -80,7 +84,12 @@ export const Navbar: React.FC = () => {
   // Global Command Palette Shortcut Listener (⌘K / Ctrl+K / ?)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (e.key === 'Escape') setDropdownOpen(false);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b' &&
+          !['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
+        e.preventDefault();
+        toggleSidebarCollapsed();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsCmdOpen((prev) => !prev);
       } else if (e.key === '?' && !['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
@@ -97,9 +106,8 @@ export const Navbar: React.FC = () => {
 
   // Check if a background indexing job is actively running in progress
   const isJobRunning = activeJob &&
-    ['RUNNING', 'PENDING', 'IN_PROGRESS', 'INDEXING'].includes(String(activeJob.status).toUpperCase()) &&
+    activeJob.repo_id === activeRepository?.id && isJobActive(activeJob.status) &&
     typeof activeJob.progress === 'number' &&
-    activeJob.progress > 0 &&
     activeJob.progress < 100;
 
   return (
@@ -151,7 +159,7 @@ export const Navbar: React.FC = () => {
           <span className="nav-breadcrumb-slash hide-on-mobile">/</span>
 
           {/* Scope & Repository Context Switcher Dropdown (No truncation cutoff) */}
-          <div ref={dropdownRef} style={{ position: 'relative', flexShrink: 0 }}>
+          <div className="repo-switcher" ref={dropdownRef} style={{ position: 'relative', flexShrink: 0 }}>
             <button
               className="dropdown-trigger"
               aria-expanded={dropdownOpen}
@@ -175,7 +183,7 @@ export const Navbar: React.FC = () => {
               >
                 {currentRepoName}
               </span>
-              <span className="branch-badge hide-on-mobile">main</span>
+              {activeRepository?.branch && <span className="branch-badge hide-on-mobile">{activeRepository.branch}</span>}
               <ChevronDown
                 style={{
                   width: 13,
@@ -261,7 +269,7 @@ export const Navbar: React.FC = () => {
                       {activeRepository?.id === repo.id ? (
                         <Check style={{ width: 13, height: 13, color: '#38bdf8', marginLeft: 'auto' }} />
                       ) : (
-                        <span className="item-meta">main</span>
+                        <span className="item-meta">{repo.branch}</span>
                       )}
                     </button>
                   ))
@@ -328,7 +336,7 @@ export const Navbar: React.FC = () => {
                 background: wsConnected ? '#34d399' : '#f59e0b'
               }}
             />
-            <span className="hide-on-mobile">{wsConnected ? 'Live' : 'Polling'}</span>
+            <span className="hide-on-mobile">{wsConnected ? 'Live' : 'Offline'}</span>
           </div>
 
           {/* Micro 3-State Theme Switcher Segmented Control */}

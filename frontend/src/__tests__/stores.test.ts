@@ -52,3 +52,43 @@ test('useGraphStore clears stale nodes/edges and clones filter arrays immutably'
   labels.push('Method');
   assert.deepEqual(useGraphStore.getState().filters.nodeLabels, ['Class']);
 });
+
+test('repository changes and sign-out clear stale workspace data', () => {
+  const store = useAppStore.getState();
+  store.setActiveRepository({ id: 'old', name: 'old' });
+  store.setSelectedImpactTarget('old.py');
+  store.setRiskCount(5);
+  store.setActiveJob({ id: 'job', repo_id: 'old', status: 'parsing' });
+  useGraphStore.getState().setSearchQuery('old');
+  store.setRepositories([{ id: 'new', name: 'new' }]);
+  const next = useAppStore.getState();
+  assert.equal(next.activeRepository?.id, 'new');
+  assert.equal(next.selectedImpactTarget, '');
+  assert.equal(next.riskCount, 0);
+  assert.equal(next.activeJob, null);
+  assert.equal(useGraphStore.getState().searchQuery, '');
+  store.setToken(null);
+  assert.equal(useAppStore.getState().repositories.length, 0);
+  assert.equal(useAppStore.getState().activeRepository, null);
+});
+
+test('another tab changing accounts clears local workspace without changing its credentials', () => {
+  const store = useAppStore.getState();
+  store.setToken('first');
+  store.setActiveRepository({id: 'old', name: 'old'});
+  store.setIsConnectModalOpen(true);
+  const session = useAppStore.getState().sessionId;
+  storeMap.set('token', 'second');
+  storeMap.set('refresh_token', 'second-refresh');
+  store.syncSession();
+  store.syncSession();
+  const current = useAppStore.getState();
+  assert.equal(current.sessionId, session + 1);
+  assert.equal(current.token, 'second');
+  assert.equal(current.activeRepository, null);
+  assert.equal(current.isConnectModalOpen, false);
+  assert.equal(storeMap.get('refresh_token'), 'second-refresh');
+  storeMap.clear();
+  store.syncSession();
+  assert.equal(useAppStore.getState().token, null);
+});

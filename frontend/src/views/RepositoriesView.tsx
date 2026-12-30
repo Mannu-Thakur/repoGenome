@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Plus,
   FileCode2,
@@ -15,23 +15,23 @@ import {
 } from 'lucide-react';
 import useAppStore from '../store/useAppStore';
 import { listRepositories, deleteRepository } from '../api/repos';
-import { triggerIndex, listIndexes, getJob, cancelJob, BackendIndexJob } from '../api/indexes';
+import { triggerIndex, listIndexes, getJob, cancelJob, isJobActive, BackendIndexJob } from '../api/indexes';
 import { PipelineProgress, PipelineStage, PipelineStatus } from '../components/ingestion/PipelineProgress';
 
-const mapRepoToDisplay = (r: any) => ({
+export const mapRepoToDisplay = (r: any) => ({
   id: r.id,
   name: r.name,
   url: r.url || r.source_url || '',
-  status: r.stats && r.stats.symbols > 0 ? 'Indexed' : 'Connected',
+  status: r.stats?.last_indexed_at || r.stats?.files > 0 || r.stats?.symbols > 0 ? 'Indexed' : 'Connected',
   statusType: 'success',
   date: (() => {
-    const raw = r.created_at || r.createdAt;
-    if (!raw) return 'Recently';
+    const raw = r.stats?.last_indexed_at;
+    if (!raw) return '—';
     const parsed = new Date(raw);
-    return !isNaN(parsed.getTime()) ? parsed.toLocaleDateString() : 'Recently';
+    return !isNaN(parsed.getTime()) ? parsed.toLocaleDateString() : 'Unavailable';
   })(),
-  commit: r.branch || 'main',
-  hash: r.id ? String(r.id).slice(0, 7) : 'head',
+  branch: r.branch || (r.source_type === 'archive' ? 'ZIP archive' : '—'),
+  archive: r.source_type === 'archive',
   stats: r.stats || { files: 0, symbols: 0, apis: 0, risks: 0 }
 });
 
@@ -74,11 +74,6 @@ const buildStagesFromJob = (job: BackendIndexJob | null): PipelineStage[] => {
   ];
 };
 
-const isJobActive = (status?: string) =>
-  ['queued', 'cloning', 'parsing', 'analyzing', 'building_graph', 'analyzing_risks', 'building_index'].includes(
-    (status || '').toLowerCase()
-  );
-
 const RepositoriesView: React.FC = () => {
   const setIsConnectModalOpen = useAppStore((state) => state.setIsConnectModalOpen);
   const activeRepository = useAppStore((state) => state.activeRepository);
@@ -87,7 +82,11 @@ const RepositoriesView: React.FC = () => {
   const setActiveTab = useAppStore((state) => state.setActiveTab);
   const setActiveJob = useAppStore((state) => state.setActiveJob);
 
-  const [repoList, setRepoList] = useState<any[]>([]);
+  const repositories = useAppStore(state => state.repositories);
+  const repoList = repositories.map(mapRepoToDisplay);
+  const requestId = useRef(0);
+  const historyRequest = useRef(0);
+  const sessionId = useAppStore(state => state.sessionId);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -100,6 +99,7 @@ const RepositoriesView: React.FC = () => {
   // Indexing Jobs Modal State
   const [jobsRepo, setJobsRepo] = useState<any | null>(null);
   const [jobs, setJobs] = useState<BackendIndexJob[]>([]);
+  const [jobError, setJobError] = useState('');
   const [jobsLoading, setJobsLoading] = useState(false);
   const [reindexingId, setReindexingId] = useState<string | null>(null);
 
@@ -109,10 +109,11 @@ const RepositoriesView: React.FC = () => {
   };
 
   const refreshRepositories = useCallback(async () => {
+    const request = ++requestId.current;
     try {
       const data = await listRepositories();
+      if (request !== requestId.current) return;
       if (Array.isArray(data)) {
-        setRepoList(data.map(mapRepoToDisplay));
         setRepositories(data);
         setLoadError(null);
         if (!useAppStore.getState().activeRepository && data.length > 0) {
@@ -120,45 +121,46 @@ const RepositoriesView: React.FC = () => {
         }
       }
     } catch (err: any) {
+      if (request !== requestId.current) return;
       setLoadError(err?.message || 'Unable to load repositories from the backend.');
-      setRepoList([]);
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }, [setRepositories, setActiveRepository]);
 
   useEffect(() => {
+    setJobsRepo(null);
+    setRepoToDelete(null);
     setLoading(true);
     refreshRepositories();
-  }, [refreshRepositories]);
+    return () => { requestId.current++; historyRequest.current++; };
+  }, [refreshRepositories, sessionId]);
 
-  // Poll active jobs while modal is open
+  // Each history request and poll belongs to one open dialog.
   useEffect(() => {
-    if (!jobsRepo?.id) return;
     const latest = jobs[0];
-    if (!latest || !isJobActive(latest.status)) return;
-
-    const timer = setInterval(async () => {
+    if (!jobsRepo || latest?.repository_id !== jobsRepo.id || !isJobActive(latest.status)) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
       try {
         const updated = await getJob(latest.job_id);
-        setJobs((prev) => prev.map((j) => (j.job_id === updated.job_id ? updated : j)));
-        setActiveJob({
-          id: updated.job_id,
-          repo_id: updated.repository_id,
-          status: updated.status.toUpperCase(),
-          progress: updated.progress,
-          current_step: updated.current_stage || updated.status
-        });
-        if (!isJobActive(updated.status)) {
-          refreshRepositories();
+        if (stopped) return;
+        setJobs(prev => prev.map(j => j.job_id === updated.job_id ? updated : j));
+        if (useAppStore.getState().activeRepository?.id === updated.repository_id) {
+          setActiveJob({
+            id: updated.job_id, repo_id: updated.repository_id, status: updated.status,
+            progress: updated.progress, current_step: updated.current_stage || updated.status
+          });
         }
+        if (!isJobActive(updated.status)) refreshRepositories();
       } catch {
-        // ignore transient poll failures
+        if (!stopped) timer = setTimeout(poll, 3000);
       }
-    }, 1500);
-
-    return () => clearInterval(timer);
-  }, [jobsRepo?.id, jobs, setActiveJob, refreshRepositories]);
+    };
+    timer = setTimeout(poll, 1500);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [jobsRepo, jobs, setActiveJob, refreshRepositories]);
 
   const getRawRepo = (repo: any) =>
     useAppStore.getState().repositories.find((r) => r.id === repo.id) || {
@@ -166,7 +168,7 @@ const RepositoriesView: React.FC = () => {
       name: repo.name,
       url: repo.url,
       source_url: repo.url,
-      created_at: repo.date,
+      created_at: repo.created_at,
       stats: repo.stats,
       status: repo.status
     };
@@ -176,51 +178,77 @@ const RepositoriesView: React.FC = () => {
     setActiveTab(targetTab);
   };
 
-  const openJobsModal = async (repo: any) => {
+  const openJobsModal = async (repo: any, submitted?: BackendIndexJob) => {
+    const request = ++historyRequest.current;
+    setJobError('');
     setJobsRepo(repo);
-    setJobsLoading(true);
+    setJobs(submitted ? [submitted] : []);
+    setJobsLoading(!submitted);
     try {
       const list = await listIndexes(repo.id);
-      setJobs(Array.isArray(list) ? list : []);
+      if (request !== historyRequest.current) return;
+      setJobs(current => {
+        if (!submitted) return list;
+        const first = current.find(j => j.job_id === submitted.job_id) ?? submitted;
+        const latest = list.find(j => j.job_id === submitted.job_id);
+        const live = latest && isJobActive(first.status) &&
+          (!isJobActive(latest.status) || latest.progress >= first.progress) ? latest : first;
+        return [live, ...list.filter(j => j.job_id !== submitted.job_id)];
+      });
     } catch (err: any) {
-      showFeedback(err?.message || 'Failed to load index jobs.', 'error');
-      setJobs([]);
+      if (request === historyRequest.current) setJobError(err?.message || 'Failed to load index jobs.');
     } finally {
-      setJobsLoading(false);
+      if (request === historyRequest.current) setJobsLoading(false);
     }
   };
 
   const handleTriggerReindex = async (repo: any) => {
+    const request = ++historyRequest.current;
     setReindexingId(repo.id);
     try {
       const job = await triggerIndex(repo.id);
-      setActiveJob({
-        id: job.job_id,
-        repo_id: repo.id,
-        status: job.status.toUpperCase(),
-        progress: job.progress,
-        current_step: job.current_stage || 'queued'
-      });
+      if (request !== historyRequest.current) return;
+      if (useAppStore.getState().activeRepository?.id === repo.id) {
+        setActiveJob({
+          id: job.job_id, repo_id: repo.id, status: job.status,
+          progress: job.progress, current_step: job.current_stage || 'queued'
+        });
+      }
       showFeedback(`Re-indexing started for "${repo.name}".`);
-      setJobsRepo(repo);
-      const list = await listIndexes(repo.id);
-      setJobs(Array.isArray(list) ? list : [job]);
+      await openJobsModal(repo, job);
     } catch (err: any) {
-      showFeedback(err?.message || `Failed to start indexing for "${repo.name}".`, 'error');
+      showFeedback(err?.message || 'Failed to start indexing.', 'error');
     } finally {
       setReindexingId(null);
     }
   };
 
   const handleCancelJob = async (jobId: string) => {
+    const request = historyRequest.current;
     try {
       const updated = await cancelJob(jobId);
+      if (request !== historyRequest.current) return;
       setJobs((prev) => prev.map((j) => (j.job_id === updated.job_id ? updated : j)));
+      if (useAppStore.getState().activeJob?.id === updated.job_id) {
+        setActiveJob({ id: jobId, repo_id: updated.repository_id, status: updated.status, progress: updated.progress });
+      }
       showFeedback('Index job cancelled.');
     } catch (err: any) {
-      showFeedback(err?.message || 'Failed to cancel job.', 'error');
+      if (request === historyRequest.current) setJobError(err?.message || 'Failed to cancel job.');
     }
   };
+
+  useEffect(() => {
+    if (!jobsRepo && !repoToDelete) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isDeleting) return;
+      historyRequest.current++;
+      setJobsRepo(null);
+      setRepoToDelete(null);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [jobsRepo, repoToDelete, isDeleting]);
 
   const handleConfirmDelete = async () => {
     if (!repoToDelete?.id) return;
@@ -228,8 +256,8 @@ const RepositoriesView: React.FC = () => {
     try {
       await deleteRepository(repoToDelete.id);
 
-      const updatedMappedList = repoList.filter((r) => r.id !== repoToDelete.id);
-      setRepoList(updatedMappedList);
+      requestId.current++;
+      setLoading(false);
 
       const rawRepos = useAppStore.getState().repositories.filter((r) => r.id !== repoToDelete.id);
       setRepositories(rawRepos);
@@ -250,7 +278,7 @@ const RepositoriesView: React.FC = () => {
   const dynamicStats = [
     { label: 'Connected Repos', value: String(repoList.length), icon: FileCode2, accentColor: '#38bdf8' },
     { label: 'Total Symbols', value: repoList.reduce((acc, r) => acc + (r.stats?.symbols || 0), 0).toLocaleString(), icon: Cpu, accentColor: '#c084fc' },
-    { label: 'Graph Nodes', value: repoList.reduce((acc, r) => acc + (r.stats?.files || 0), 0).toLocaleString(), icon: GitGraph, accentColor: '#34d399' },
+    { label: 'Files', value: repoList.reduce((acc, r) => acc + (r.stats?.files || 0), 0).toLocaleString(), icon: GitGraph, accentColor: '#34d399' },
     { label: 'Risk Hotspots', value: repoList.reduce((acc, r) => acc + (r.stats?.risks || 0), 0).toLocaleString(), icon: ShieldAlert, accentColor: '#f43f5e' }
   ];
 
@@ -351,7 +379,7 @@ const RepositoriesView: React.FC = () => {
           const handleStatClick = () => {
             if (stat.label === 'Risk Hotspots') {
               setActiveTab('risk-analysis');
-            } else if (stat.label === 'Graph Nodes' || stat.label === 'Total Symbols') {
+            } else if (stat.label === 'Files' || stat.label === 'Total Symbols') {
               setActiveTab('graph-explorer');
             } else {
               setFilterTab('all');
@@ -445,7 +473,7 @@ const RepositoriesView: React.FC = () => {
                 <th>Repository</th>
                 <th>Status</th>
                 <th>Last Indexed</th>
-                <th>Latest Branch / Commit</th>
+                <th>Branch / Source</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
@@ -466,9 +494,7 @@ const RepositoriesView: React.FC = () => {
                   </td>
                   <td style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{repo.date}</td>
                   <td>
-                    <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>{repo.commit}</span>
-                    {' '}
-                    <span style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-muted)' }}>({repo.hash})</span>
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>{repo.branch}</span>
                   </td>
                   <td className="cell-actions" style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -490,12 +516,12 @@ const RepositoriesView: React.FC = () => {
                       <button
                         className="neo-btn"
                         onClick={() => handleTriggerReindex(repo)}
-                        disabled={reindexingId === repo.id}
+                        disabled={repo.archive || !!reindexingId}
                         style={{ color: '#34d399', padding: '5px 10px', fontSize: 12 }}
-                        title={`Re-index ${repo.name}`}
+                        title={repo.archive ? 'Upload the ZIP again to index it' : `Re-index ${repo.name}`}
                       >
                         <RefreshCw style={{ width: 12, height: 12 }} />
-                        {reindexingId === repo.id ? 'Starting...' : 'Re-index'}
+                        {repo.archive ? 'Re-upload required' : reindexingId === repo.id ? 'Starting...' : 'Re-index'}
                       </button>
                       <button
                         className="neo-btn"
@@ -526,7 +552,7 @@ const RepositoriesView: React.FC = () => {
 
       {/* Indexing Jobs & Pipeline Progress Modal */}
       {jobsRepo && (
-        <div
+        <div role="dialog" aria-modal="true" aria-label="Indexing jobs"
           style={{
             position: 'fixed',
             inset: 0,
@@ -546,7 +572,8 @@ const RepositoriesView: React.FC = () => {
               maxWidth: 820,
               maxHeight: '90vh',
               overflowY: 'auto',
-              background: '#161b22',
+              background: 'var(--bg-secondary)',
+              overflowWrap: 'anywhere',
               border: '1px solid rgba(255, 255, 255, 0.1)',
               borderRadius: '16px',
               padding: 24,
@@ -554,7 +581,7 @@ const RepositoriesView: React.FC = () => {
             }}
             className="animate-fade-in"
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
                   Indexing Jobs — {jobsRepo.name}
@@ -563,7 +590,7 @@ const RepositoriesView: React.FC = () => {
                   Live pipeline progress and historical index runs
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {latestJob && isJobActive(latestJob.status) && (
                   <button
                     className="neo-btn"
@@ -577,23 +604,24 @@ const RepositoriesView: React.FC = () => {
                 <button
                   className="neo-btn"
                   onClick={() => handleTriggerReindex(jobsRepo)}
-                  disabled={reindexingId === jobsRepo.id}
+                  disabled={jobsRepo.archive || !!reindexingId || jobsLoading || isJobActive(latestJob?.status)}
                   style={{ color: '#34d399', fontSize: 12, padding: '6px 12px' }}
                 >
                   <RefreshCw style={{ width: 13, height: 13 }} />
-                  Trigger Run
+                  {jobsRepo.archive ? 'Re-upload required' : 'Trigger Run'}
                 </button>
-                <button onClick={() => setJobsRepo(null)} className="icon-btn" aria-label="Close Jobs Modal">
+                <button onClick={() => { historyRequest.current++; setJobsRepo(null); }} className="icon-btn" aria-label="Close Jobs Modal">
                   <X style={{ width: 16, height: 16 }} />
                 </button>
               </div>
             </div>
 
+            {jobError && <p role="alert">{jobError} <button className="neo-btn" onClick={() => openJobsModal(jobsRepo)}>Refresh history</button></p>}
             {jobsLoading ? (
               <p style={{ fontSize: 13, color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>
                 Loading indexing history...
               </p>
-            ) : jobs.length === 0 ? (
+            ) : jobError && !jobs.length ? null : jobs.length === 0 ? (
               <p style={{ fontSize: 13, color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>
                 No index jobs recorded yet for this repository. Click &quot;Trigger Run&quot; to start indexing.
               </p>
@@ -619,7 +647,7 @@ const RepositoriesView: React.FC = () => {
                           fontSize: 12
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
                           <span className="badge badge-info">{j.status.toUpperCase()}</span>
                           <span style={{ fontFamily: 'monospace', color: 'var(--text-secondary)' }}>{j.job_id.slice(0, 8)}</span>
                           <span style={{ color: 'var(--text-muted)' }}>
@@ -641,7 +669,7 @@ const RepositoriesView: React.FC = () => {
 
       {/* Neumorphic Disconnect Confirmation Modal */}
       {repoToDelete && (
-        <div
+        <div role="dialog" aria-modal="true" aria-label="Disconnect repository"
           style={{
             position: 'fixed',
             inset: 0,
@@ -659,7 +687,10 @@ const RepositoriesView: React.FC = () => {
             style={{
               width: '100%',
               maxWidth: 440,
-              background: '#1e2227',
+              background: 'var(--bg-secondary)',
+              maxHeight: '90dvh',
+              overflowY: 'auto',
+              overflowWrap: 'anywhere',
               border: '1px solid rgba(255, 255, 255, 0.08)',
               borderRadius: '16px',
               padding: 24,

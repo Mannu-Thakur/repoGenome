@@ -1,13 +1,5 @@
 import useAppStore from '../store/useAppStore';
 
-const safeGetToken = (): string | null => {
-  try {
-    return localStorage.getItem('token') || useAppStore.getState().token;
-  } catch {
-    return useAppStore.getState().token;
-  }
-};
-
 export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: any) => void): () => void {
   let ws: WebSocket | null = null;
   let isClosed = false;
@@ -17,7 +9,7 @@ export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: an
     if (isClosed) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const envWsUrl = (import.meta as any).env?.VITE_WS_URL?.replace(/\/+$/, '');
-    const token = safeGetToken();
+    const token = useAppStore.getState().token;
     const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
     const path = repoId
       ? `/api/v1/ws/repositories/${encodeURIComponent(repoId)}`
@@ -26,9 +18,7 @@ export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: an
     if (envWsUrl) {
       wsUrl = `${envWsUrl}${path}${tokenParam}`;
     } else {
-      const isDevPort = ['5173', '5174', '3000', '4173'].includes(window.location.port);
-      const host = isDevPort ? `${window.location.hostname}:8000` : window.location.host;
-      wsUrl = `${protocol}//${host}${path}${tokenParam}`;
+      wsUrl = `${protocol}//${window.location.host}${path}${tokenParam}`;
     }
     
     try {
@@ -65,7 +55,7 @@ export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: an
       ws.onclose = (event) => {
         useAppStore.getState().setWsConnected(false);
         // Do not endlessly retry when the server explicitly rejects authentication
-        if (!isClosed && event.code !== 4001) {
+        if (!isClosed && ![4001, 4003, 4004].includes(event.code)) {
           if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(connect, 3000);
         }
@@ -88,6 +78,8 @@ export function connectJobWebSocket(repoId?: string | null, onEvent?: (event: an
       reconnectTimer = null;
     }
     if (ws) {
+      ws.onopen = null;
+      ws.onmessage = null;
       ws.onclose = null;
       ws.onerror = null;
       ws.close();

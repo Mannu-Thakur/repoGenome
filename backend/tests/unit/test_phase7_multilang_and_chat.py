@@ -89,6 +89,16 @@ def test_chat_session_dedicated_repo_id_legacy_fallback_rename_and_delete(tmp_pa
         assert str(new_sid) in ids
         assert str(legacy_sid) in ids
 
+        # Persisted sessions cannot become guest sessions after sign-out.
+        guest = client.get(f"/api/v1/repositories/{repo_id}/chat/sessions")
+        assert guest.status_code == 200
+        assert str(new_sid) not in {row["session_id"] for row in guest.json()}
+        path = f"/api/v1/chat/sessions/{new_sid}"
+        assert client.get(f"{path}/messages").status_code == 403
+        assert client.post(f"{path}/messages", json={"message": "hello"}).status_code == 403
+        assert client.patch(path, json={"title": "Guest"}).status_code == 403
+        assert client.delete(path).status_code == 403
+
         # Cross-user PATCH/DELETE denied
         assert client.patch(f"/api/v1/chat/sessions/{new_sid}", json={"title": "Hacked"}, headers=headers_b).status_code == 403
         assert client.delete(f"/api/v1/chat/sessions/{new_sid}", headers=headers_b).status_code == 403
@@ -161,14 +171,14 @@ def test_call_analysis_extracts_multilanguage_calls_via_ast_and_fallback():
         data={
             "ast": {"ctrl.ts": SimpleNamespace(calls=[ts_call])},
             "file_sources": {
-                "ctrl.ts": "function handleOrder() {\n  // ast call at line 3\n  this.processOrder();\n}\nfunction processOrder() {}\n",
+                "ctrl.ts": "class Controller { handleOrder() {\n  // ast call at line 3\n  this.processOrder();\n}\nprocessOrder() {} }\n",
                 "App.java": "class App {\n  void runApp() {\n    // saveItem() in comment ignored\n    service.saveItem();\n  }\n  void saveItem() {}\n}\n",
                 "srv.go": "func ServeHTTP() {\n  /* loadCfg() */\n  pkg.loadCfg()\n}\nfunc loadCfg() {}\n",
                 "main.cpp": "void start() {\n  runner->executeTask();\n}\nvoid executeTask() {}\n",
             },
             "symbols": [
-                {"id": s_ts_ctrl, "name": "handleOrder", "symbol_type": SymbolType.FUNCTION, "file_path": "ctrl.ts", "start_line": 1, "end_line": 4},
-                {"id": s_ts_svc, "name": "processOrder", "symbol_type": SymbolType.FUNCTION, "file_path": "ctrl.ts", "start_line": 5, "end_line": 5},
+                {"id": s_ts_ctrl, "name": "handleOrder", "qualified_name": "Controller.handleOrder", "symbol_type": SymbolType.METHOD, "file_path": "ctrl.ts", "start_line": 1, "end_line": 4},
+                {"id": s_ts_svc, "name": "processOrder", "qualified_name": "Controller.processOrder", "symbol_type": SymbolType.METHOD, "file_path": "ctrl.ts", "start_line": 5, "end_line": 5},
                 {"id": s_java_ctrl, "name": "runApp", "symbol_type": SymbolType.METHOD, "file_path": "App.java", "start_line": 2, "end_line": 5},
                 {"id": s_java_svc, "name": "saveItem", "symbol_type": SymbolType.METHOD, "file_path": "App.java", "start_line": 6, "end_line": 6},
                 {"id": s_go_handler, "name": "ServeHTTP", "symbol_type": SymbolType.FUNCTION, "file_path": "srv.go", "start_line": 1, "end_line": 4},

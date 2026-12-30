@@ -1,47 +1,19 @@
 """Python analyzer."""
 from typing import Any
-try:
-    import tree_sitter
-    import tree_sitter_python
-except ImportError:
-    tree_sitter = None  # type: ignore
-    tree_sitter_python = None  # type: ignore
 
-from app.analysis.parser.base import LanguageAnalyzer
+from app.analysis.parser.base import TreeSitterAnalyzer
 from app.analysis.parser.registry import register_analyzer
 from app.analysis.symbols.models import (
     CallRelation,
     ImportRelation,
-    Location,
-    ResolutionStatus,
     Symbol,
     SymbolType,
 )
 
 
 @register_analyzer("python")
-class PythonAnalyzer(LanguageAnalyzer):
-    def __init__(self) -> None:
-        if tree_sitter and tree_sitter_python:
-            self.lang = tree_sitter.Language(tree_sitter_python.language())
-            self.parser = tree_sitter.Parser(self.lang)
-        else:
-            self.lang = None
-            self.parser = None
-
-    def parse(self, source_code: str, file_path: str) -> Any:
-        # Guard against missing tree-sitter-python binary
-        if self.parser is None:
-            return None
-        return self.parser.parse(bytes(source_code, "utf8"))
-
-    def _get_location(self, node: Any) -> Location:
-        return Location(
-            start_point=node.start_point,
-            end_point=node.end_point,
-            start_byte=node.start_byte,
-            end_byte=node.end_byte,
-        )
+class PythonAnalyzer(TreeSitterAnalyzer):
+    grammar = "python"
 
     def extract_symbols(
         self, tree: Any, source_code: str, file_path: str, repo_version_id: str
@@ -94,37 +66,36 @@ class PythonAnalyzer(LanguageAnalyzer):
         imports: list[ImportRelation] = []
         source_bytes = source_code.encode("utf8")
 
+        def text(node: Any) -> str:
+            return source_bytes[node.start_byte : node.end_byte].decode("utf8")
+
         def walk(node: Any) -> None:
-            if node.type == "import_statement":
-                # basic handle `import x`
-                for child in node.children:
-                    if child.type == "dotted_name":
-                        mod_name = source_bytes[child.start_byte : child.end_byte].decode("utf8")
-                        imports.append(
-                            ImportRelation(
-                                source_file=file_path,
-                                target_module=mod_name,
-                                imported_symbols=[],
-                                is_absolute=True,
-                                location=self._get_location(node),
-                                resolution_status=ResolutionStatus.UNRESOLVED,
-                            )
-                        )
-            elif node.type == "import_from_statement":
-                mod_node = node.child_by_field_name("module_name")
-                if mod_node:
-                    mod_name = source_bytes[mod_node.start_byte : mod_node.end_byte].decode("utf8")
-                    imports.append(
-                        ImportRelation(
-                            source_file=file_path,
-                            target_module=mod_name,
-                            imported_symbols=[],
-                            is_absolute=True,
-                            location=self._get_location(node),
-                            resolution_status=ResolutionStatus.UNRESOLVED,
-                        )
-                    )
-            for child in node.children:
+            if node.type in ("import_statement", "import_from_statement"):
+                module_node = node.child_by_field_name("module_name")
+                names: list[str] = []
+                aliases: dict[str, str] = {}
+                for child in node.children_by_field_name("name"):
+                    name = text(child.child_by_field_name("name") or child)
+                    alias_node = child.child_by_field_name("alias")
+                    alias = text(alias_node) if alias_node else None
+                    if module_node:
+                        names.append(name)
+                        if alias:
+                            aliases[alias] = name
+                    else:
+                        imports.append(ImportRelation(
+                            source_file=file_path, target_module=name, imported_symbols=[],
+                            is_absolute=True, location=self._get_location(node), alias=alias,
+                        ))
+                if module_node:
+                    module = text(module_node)
+                    imports.append(ImportRelation(
+                        source_file=file_path, target_module=module, imported_symbols=names,
+                        is_absolute=not module.startswith("."), location=self._get_location(node),
+                        aliases=aliases,
+                    ))
+                return
+            for child in node.named_children:
                 walk(child)
 
         walk(tree.root_node)

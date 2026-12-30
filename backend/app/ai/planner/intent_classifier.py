@@ -9,7 +9,7 @@ logger = structlog.get_logger(__name__)
 _CAMEL_CASE_RE = re.compile(r"\b[A-Z][a-z]+(?:[A-Z][a-z0-9]*)+\b")
 _FUNC_CALL_RE = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\(\)")
 _BACKTICK_RE = re.compile(r"`([a-zA-Z_][a-zA-Z0-9_./:-]*)`")
-_FILE_PATH_RE = re.compile(r"\b([a-zA-Z0-9_./-]+\.(?:py|ts|tsx|js|jsx|java|go|cpp|c|h|sql|yaml|yml|json))\b")
+_FILE_PATH_RE = re.compile(r"\b([a-zA-Z0-9_./-]+\.(?:py|ts|tsx|mts|cts|js|jsx|mjs|cjs|java|go|cpp|cxx|cc|c|hpp|hxx|hh|h|sql|yaml|yml|json))\b")
 _API_ROUTE_RE = re.compile(r"(?:(?:GET|POST|PUT|DELETE|PATCH)\s+)?(/[a-zA-Z0-9_/{}/:-]+)")
 
 
@@ -45,7 +45,7 @@ class IntentClassifier:
                     messages=messages,
                     schema=IntentClassification,
                 )
-                if response is not None:
+                if isinstance(response, IntentClassification):
                     logger.info("Classified intent", intent=response.query_type.value)
                     return response
             except Exception as e:

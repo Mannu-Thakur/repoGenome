@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -27,7 +30,19 @@ jobs:
       - name: Type check with mypy
         run: mypy app/
       - name: Test with pytest
-        run: pytest -q
+        env:
+          APP_ENV: development
+          DATABASE_URL: sqlite+aiosqlite:///:memory:
+          REDIS_URL: ""
+          OTEL_ENABLED: "false"
+        run: pytest -q --cov=app --cov-branch --cov-report=term-missing --cov-report=xml --junit-xml=pytest.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-results
+          path: |
+            backend/coverage.xml
+            backend/pytest.xml
 
   frontend:
     runs-on: ubuntu-latest
@@ -48,5 +63,7 @@ jobs:
         run: npm run lint
       - name: Unit tests
         run: npm test
+      - name: Dependency audit
+        run: npm audit --audit-level=high
       - name: Production build
         run: npm run build

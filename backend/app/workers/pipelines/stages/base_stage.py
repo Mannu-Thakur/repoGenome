@@ -1,5 +1,5 @@
 from typing import Protocol, Any, Dict, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import time
 import structlog
 
@@ -11,11 +11,7 @@ class PipelineContext:
     repository_version_id: Optional[str] = None
     workspace_path: Optional[str] = None
     # other context items like parsed files, DB sessions, etc.
-    data: Dict[str, Any] = None
-
-    def __post_init__(self):
-        if self.data is None:
-            self.data = {}
+    data: Dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class StageResult:

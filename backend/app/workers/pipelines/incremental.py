@@ -2,7 +2,7 @@ import os
 from typing import Any, Dict, Optional
 import structlog
 from app.infrastructure.git.clone_manager import clone_manager
-from app.workers.pipelines.state_machine import JobStateMachine
+from app.workers.pipelines.state_machine import JobStateMachine, stage_status
 from app.workers.pipelines.stages.base_stage import PipelineContext
 from app.workers.pipelines.stages.fetch import FetchStage
 from app.workers.pipelines.stages.clone import CloneStage
@@ -15,6 +15,7 @@ from app.workers.pipelines.stages.call_analysis import CallAnalysisStage
 from app.workers.pipelines.stages.api_analysis import ApiAnalysisStage
 from app.workers.pipelines.stages.database_analysis import DatabaseAnalysisStage
 from app.workers.pipelines.stages.event_analysis import EventAnalysisStage
+from app.workers.pipelines.stages.git_analysis import GitAnalysisStage
 from app.workers.pipelines.stages.graph_build import GraphBuildStage
 from app.workers.pipelines.stages.risk_analysis import RiskAnalysisStage
 from app.workers.pipelines.stages.embedding import EmbeddingStage
@@ -23,7 +24,7 @@ logger = structlog.get_logger(__name__)
 
 
 class IncrementalPipeline:
-    def __init__(self):
+    def __init__(self) -> None:
         self.state_machine = JobStateMachine()
         self.stages = [
             FetchStage(),
@@ -37,6 +38,7 @@ class IncrementalPipeline:
             ApiAnalysisStage(),
             DatabaseAnalysisStage(),
             EventAnalysisStage(),
+            GitAnalysisStage(),
             GraphBuildStage(),
             RiskAnalysisStage(),
             EmbeddingStage(),
@@ -55,7 +57,7 @@ class IncrementalPipeline:
             status = (
                 await db_session.execute(select(IndexJob.status).where(IndexJob.id == job_uuid))
             ).scalar_one_or_none()
-            return status == JobStatus.CANCELLED
+            return bool(status == JobStatus.CANCELLED)
         except Exception:
             return False
 
@@ -75,14 +77,14 @@ class IncrementalPipeline:
             logger.bind(job_id=job_id).info("Skipping IncrementalPipeline: job already cancelled")
             return PipelineContext(
                 job_id=job_id,
-                workspace_path=workspace_path or payload.get("workspace_path"),
+                workspace_path=workspace_path,
                 repository_version_id=repository_version_id,
                 data={"cancelled": True},
             )
 
         await self.state_machine.transition(
             job_id,
-            "IN_PROGRESS",
+            "CLONING",
             progress=0,
             message="Incremental pipeline started",
             db_session=db_session,
@@ -101,7 +103,7 @@ class IncrementalPipeline:
 
         context = PipelineContext(
             job_id=job_id,
-            workspace_path=workspace_path or payload.get("workspace_path"),
+            workspace_path=workspace_path,
             repository_version_id=repository_version_id,
             data=initial_data,
         )
@@ -113,10 +115,10 @@ class IncrementalPipeline:
                     context.data["cancelled"] = True
                     logger.bind(job_id=job_id, stage=stage.name).info("Stopping IncrementalPipeline: job cancelled")
                     return context
-                progress = int(((i + 1) / total_stages) * 100)
+                progress = int(i * 100 / total_stages)
                 await self.state_machine.transition(
                     job_id,
-                    "IN_PROGRESS",
+                    stage_status(stage.name),
                     progress=progress,
                     message=f"Executing {stage.name}",
                     db_session=db_session,
@@ -125,6 +127,8 @@ class IncrementalPipeline:
 
                 result = await stage.execute(context)
                 if not result.success:
+                    if db_session is not None:
+                        await db_session.rollback()
                     logger.bind(job_id=job_id, stage=stage.name).error(
                         f"Stage failed: {result.message}", exc_info=result.error
                     )
@@ -146,6 +150,7 @@ class IncrementalPipeline:
                 "COMPLETED",
                 progress=100,
                 message="Incremental pipeline completed successfully",
+                version_id=repository_version_id,
                 files_processed=len(context.data.get("files") or []),
                 symbols_extracted=len(context.data.get("symbols") or []),
                 nodes_created=int(context.data.get("nodes_created", 0)),

@@ -40,6 +40,18 @@ def test_resolve_rate_limit_tiers():
 def test_rate_limit_in_memory_fallback_and_exempt_health(monkeypatch: pytest.MonkeyPatch):
     reset_rate_limits()
     monkeypatch.setattr(settings.rate_limits, "login", "2/minute")
+
+    async def isolated_db():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(User.__table__.create)
+            async with AsyncSession(engine) as session:
+                yield session
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, isolated_db)
     client = TestClient(app)
 
     try:

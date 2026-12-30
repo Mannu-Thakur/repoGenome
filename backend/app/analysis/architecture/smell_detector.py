@@ -74,16 +74,16 @@ class SmellDetector:
         smells = []
         cycles = self.algorithms.find_strongly_connected_components()
         for cycle in cycles:
-            sorted_nodes = sorted(cycle)
-            if len(sorted_nodes) > 12:
-                cycle_str = " -> ".join(sorted_nodes[:12]) + f" (+{len(sorted_nodes) - 12} more)"
-            else:
-                cycle_str = " -> ".join(sorted_nodes)
+            # An SCC is a group, not an ordered edge path.
+            names = sorted(str(self.graph.nodes[n].get("name") or n) for n in cycle)
+            cycle_str = ", ".join(names[:12])
+            if len(names) > 12:
+                cycle_str += f" (+{len(names) - 12} more)"
             for node in cycle:
                 smells.append(ArchitectureSmell(
                     smell_type="Circular Dependency",
                     node=node,
-                    description=f"Node {node} is involved in a dependency cycle: {cycle_str}",
+                    description=f"Node {node} belongs to a circular dependency group containing {cycle_str}",
                     severity="High"
                 ))
         return smells
@@ -92,11 +92,14 @@ class SmellDetector:
         smells = []
         fan_in = _fan_in if _fan_in is not None else self.algorithms.compute_fan_in()
         for node in self.graph.nodes():
+            # Framework handlers receive external requests without local callers.
+            if self.graph.nodes[node].get("is_api_handler"):
+                continue
             if fan_in.get(node, 0) == 0 and self.graph.out_degree(node) > 0:
                 smells.append(ArchitectureSmell(
                     smell_type="Dead Module",
                     node=node,
-                    description=f"Node {node} is never called by other components (zero fan-in) but depends on others.",
+                    description=f"Node {node} has no indexed callers. Check for external entry points before removing it.",
                     severity="Low"
                 ))
         return smells

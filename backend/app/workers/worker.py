@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from typing import Concatenate, ParamSpec, Protocol
+
 import structlog
 from celery import Celery
 from app.core.config import settings
@@ -32,5 +35,26 @@ celery_app.conf.update(
         "app.workers.tasks.webhook_tasks.*": {"queue": "webhook"},
     },
 )
+
+P = ParamSpec("P")
+
+
+class TaskContext(Protocol):
+    request: object
+    max_retries: int
+
+    def retry(self, *, exc: Exception, countdown: int) -> object: ...
+
+
+class BoundTask(Protocol[P]):
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None: ...
+    def delay(self, *args: P.args, **kwargs: P.kwargs) -> object: ...
+
+
+def worker_task(fn: Callable[Concatenate[TaskContext, P], None]) -> BoundTask[P]:
+    """Celery supplies the task context when a bound task runs."""
+    task: BoundTask[P] = celery_app.task(bind=True, max_retries=3)(fn)
+    return task
+
 
 logger.info("Celery worker initialized")

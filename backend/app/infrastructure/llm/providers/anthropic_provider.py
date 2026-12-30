@@ -1,3 +1,9 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from anthropic.types import MessageParam
+    from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
+
 try:
     from anthropic import AsyncAnthropic, RateLimitError, APIConnectionError, APIStatusError
 except ImportError:  # pragma: no cover - optional SDK dependency
@@ -35,10 +41,11 @@ class AnthropicProvider(LLMProvider):
     async def generate(self, messages: list[Message], *, max_tokens: int = 4096, temperature: float = 0.1) -> LLMResponse:
         start = time.monotonic()
         try:
-            anthropic_msgs = [{"role": "assistant" if m.role == "assistant" else "user", "content": m.content} for m in messages if m.role != "system"]
+            anthropic_msgs: list[MessageParam] = [{"role": "assistant" if m.role == "assistant" else "user", "content": m.content} for m in messages if m.role != "system"]
             system_msg = next((m.content for m in messages if m.role == "system"), "")
             
-            kwargs = {
+            kwargs: MessageCreateParamsNonStreaming = {
+                "stream": False,
                 "model": self._model,
                 "messages": anthropic_msgs,
                 "max_tokens": max_tokens,
@@ -69,17 +76,18 @@ class AnthropicProvider(LLMProvider):
         except APIStatusError as e:
             raise LLMProviderError(provider='anthropic', detail=f'Anthropic API error {e.status_code}') from e
     
-    async def structured_generate(self, messages: list[Message], schema: type, *, max_tokens: int = 4096):
+    async def structured_generate(self, messages: list[Message], schema: type, *, max_tokens: int = 4096) -> object:
         """Generate a validated Pydantic object using Anthropic tool-use with JSON fallback."""
         tool_name = f"emit_{getattr(schema, '__name__', 'structured_output').lower()}"
         input_schema = schema.model_json_schema() if hasattr(schema, "model_json_schema") else {"type": "object"}
-        anthropic_msgs = [
+        anthropic_msgs: list[MessageParam] = [
             {"role": "assistant" if m.role == "assistant" else "user", "content": m.content}
             for m in messages
             if m.role != "system"
         ]
         system_msg = next((m.content for m in messages if m.role == "system"), "")
-        kwargs = {
+        kwargs: MessageCreateParamsNonStreaming = {
+            "stream": False,
             "model": self._model,
             "messages": anthropic_msgs,
             "max_tokens": max_tokens,

@@ -13,7 +13,7 @@ except ImportError:  # pragma: no cover - optional SDK dependency
         status_code: int = 500
 
 from app.core.exceptions import ConfigurationError, LLMProviderError
-from app.infrastructure.llm.base import LLMProvider, Message, LLMResponse
+from app.infrastructure.llm.base import LLMProvider, Message, LLMResponse, chat_messages
 import time
 
 class OpenAIProvider(LLMProvider):
@@ -41,7 +41,7 @@ class OpenAIProvider(LLMProvider):
         try:
             response = await self._client.chat.completions.create(
                 model=self._model,
-                messages=[{"role": m.role, "content": m.content} for m in messages],
+                messages=chat_messages(messages),
                 max_tokens=max_tokens,
                 temperature=temperature,
             )
@@ -66,11 +66,11 @@ class OpenAIProvider(LLMProvider):
         except APIStatusError as e:
             raise LLMProviderError(provider='openai', detail=f'OpenAI API error {e.status_code}') from e
     
-    async def structured_generate(self, messages: list[Message], schema: type, *, max_tokens: int = 4096):
+    async def structured_generate(self, messages: list[Message], schema: type, *, max_tokens: int = 4096) -> object:
         try:
             response = await self._client.beta.chat.completions.parse(
                 model=self._model,
-                messages=[{"role": m.role, "content": m.content} for m in messages],
+                messages=chat_messages(messages),
                 response_format=schema,
                 max_tokens=max_tokens,
             )

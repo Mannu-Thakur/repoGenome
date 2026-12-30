@@ -1,16 +1,18 @@
+from typing import Any
 import uuid
+from app.workers.pipelines.stages.module_resolver import ModuleIndex, imported_targets
 import networkx as nx
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
 
 
 class GraphBuildStage(BasePipelineStage):
     async def _execute(self, context: PipelineContext) -> StageResult:
-        symbols: list[dict] = context.data.get("symbols") or []
-        calls: list[dict] = context.data.get("calls") or []
-        imports: list[dict] = context.data.get("imports") or []
+        symbols: list[dict[str, Any]] = context.data.get("symbols") or []
+        calls: list[dict[str, Any]] = context.data.get("calls") or []
+        imports: list[dict[str, Any]] = context.data.get("imports") or []
         apis = context.data.get("apis") or []
         db_entities = context.data.get("database") or []
-        events: list[dict] = context.data.get("events") or []
+        events: list[dict[str, Any]] = context.data.get("events") or []
         session = context.data.get("db_session")
         version_id = context.repository_version_id
         neo4j_driver = context.data.get("neo4j_driver")
@@ -18,20 +20,20 @@ class GraphBuildStage(BasePipelineStage):
         graph = nx.DiGraph()
         sym_by_id = {s["id"]: s for s in symbols}
         sym_by_file_name = {(s["file_path"], s["name"]): s["id"] for s in symbols}
-        syms_by_file: dict[str, list[dict]] = {}
-        file_by_module: dict[str, str] = {}
+        syms_by_file: dict[str, list[dict[str, Any]]] = {}
         for s in symbols:
             graph.add_node(str(s["id"]), name=s["name"], file_path=s["file_path"])
             fp = str(s.get("file_path") or "")
             syms_by_file.setdefault(fp, []).append(s)
-            if fp:
-                norm_fp = fp.replace("\\", "/")
-                stem = norm_fp.rsplit(".", 1)[0]
-                file_by_module[stem.replace("/", ".")] = fp
-                file_by_module[stem] = fp
-                file_by_module[stem.rsplit("/", 1)[-1]] = fp
+        modules = ModuleIndex(syms_by_file)
 
-        edge_records: list[dict] = []
+        for endpoint in apis:
+            handler = endpoint.handler
+            handler_id = sym_by_file_name.get((handler.file_path, handler.handler_name))
+            if handler_id is not None:
+                graph.nodes[str(handler_id)]["is_api_handler"] = True
+
+        edge_records: list[dict[str, Any]] = []
         seen_edges: set[tuple[str, str, str]] = set()
         db_dep_rows: list[tuple[object, object, str]] = []
         for rel in calls:
@@ -47,42 +49,26 @@ class GraphBuildStage(BasePipelineStage):
                     )
                     db_dep_rows.append((src_id, tgt_id, "CALLS"))
 
-        # Resolve intra-repo imports into IMPORTS edges between representative file symbols
         for imp in imports:
-            src_file = str(imp.get("source_file") or "")
-            mod = str(imp.get("module") or "").strip().lstrip(".")
-            if not src_file or not mod:
+            src_syms = syms_by_file.get(imp.get("source_file", ""))
+            if not src_syms or not imp.get("module"):
                 continue
-            target_file = (
-                file_by_module.get(mod)
-                or file_by_module.get(mod.replace(".", "/"))
-                or file_by_module.get(mod.rsplit(".", 1)[-1])
-                or file_by_module.get(mod.rsplit("/", 1)[-1])
-            )
-            if not target_file or target_file == src_file:
-                continue
-            src_syms = syms_by_file.get(src_file) or []
-            tgt_syms = syms_by_file.get(target_file) or []
-            if not src_syms or not tgt_syms:
-                continue
-            imported_names = imp.get("names") or []
-            tgt_sym = next(
-                (s for s in tgt_syms if s["name"] in imported_names),
-                tgt_syms[0],
-            )
-            src_sym = src_syms[0]
-            edge_key = (str(src_sym["id"]), str(tgt_sym["id"]), "IMPORTS")
-            if edge_key not in seen_edges and str(src_sym["id"]) != str(tgt_sym["id"]):
+            src_id = src_syms[0]["id"]
+            for target in imported_targets(imp, modules, syms_by_file):
+                tgt_id = target["id"]
+                edge_key = (str(src_id), str(tgt_id), "IMPORTS")
+                if edge_key in seen_edges or src_id == tgt_id:
+                    continue
                 seen_edges.add(edge_key)
-                graph.add_edge(str(src_sym["id"]), str(tgt_sym["id"]), type="IMPORTS")
+                graph.add_edge(str(src_id), str(tgt_id), type="IMPORTS")
                 edge_records.append(
-                    {"source_id": str(src_sym["id"]), "target_id": str(tgt_sym["id"]), "type": "IMPORTS", "props": {}}
+                    {"source_id": str(src_id), "target_id": str(tgt_id), "type": "IMPORTS", "props": {}}
                 )
-                db_dep_rows.append((src_sym["id"], tgt_sym["id"], "IMPORTS"))
+                db_dep_rows.append((src_id, tgt_id, "IMPORTS"))
 
-        persisted_apis: list[tuple[dict, str | None]] = []
-        persisted_db_entities: list[tuple[dict, list[str], str]] = []
-        persisted_events: list[tuple[dict, list[str], list[str]]] = []
+        persisted_apis: list[tuple[dict[str, Any], str | None]] = []
+        persisted_db_entities: list[tuple[dict[str, Any], list[str], str]] = []
+        persisted_events: list[tuple[dict[str, Any], list[str], list[str]]] = []
         seen_channels: set[str] = set()
         event_pub_sub: dict[str, tuple[list[str], list[str]]] = {}
         if session is not None and version_id:
@@ -264,9 +250,10 @@ class GraphBuildStage(BasePipelineStage):
 
         context.data["graph"] = graph
         context.data["nodes_created"] = graph.number_of_nodes()
-        context.data["edges_created"] = graph.number_of_edges()
+        # The analysis DiGraph merges CALLS and IMPORTS between the same nodes.
+        context.data["edges_created"] = len(edge_records)
         context.data["graph_built"] = True
         return StageResult(
             success=True,
-            message=f"Built graph ({graph.number_of_nodes()} nodes, {graph.number_of_edges()} edges)",
+            message=f"Built graph ({graph.number_of_nodes()} nodes, {len(edge_records)} edges)",
         )

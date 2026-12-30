@@ -15,8 +15,8 @@ class RiskFinding(Base, UUIDMixin, TimestampMixin):
     target_name: Mapped[str] = mapped_column(String(1024), nullable=False)
     description: Mapped[str] = mapped_column(String(2048), nullable=False)
     explanation: Mapped[str] = mapped_column(String, nullable=False)
-    evidence: Mapped[dict | None] = mapped_column(JSON)
-    recommendations: Mapped[dict | None] = mapped_column(JSON)
+    evidence: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    recommendations: Mapped[dict[str, object] | None] = mapped_column(JSON)
     graph_node_id: Mapped[str | None] = mapped_column(String(255))
     auto_detected: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 

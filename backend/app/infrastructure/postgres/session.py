@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+from types import TracebackType
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -41,6 +43,9 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         if engine.dialect.name == "sqlite":
+            version_cols = (await conn.execute(text("PRAGMA table_info(repository_versions)"))).fetchall()
+            if "git_commits" not in {row[1] for row in version_cols}:
+                await conn.execute(text("ALTER TABLE repository_versions ADD COLUMN git_commits JSON"))
             cols = (await conn.execute(text("PRAGMA table_info(chat_sessions)"))).fetchall()
             col_names = {row[1] for row in cols}
             if "repository_id" not in col_names:
@@ -54,6 +59,8 @@ async def init_db() -> None:
                     )
                 )
     
+    if settings.app_env != "development":
+        return
     # Auto-index initial codebase repository
     try:
         from app.application.services.indexer import CodebaseIndexer
@@ -84,7 +91,7 @@ async def dispose_engine() -> None:
         _engine = None
     _session_factory = None
 
-async def get_db():
+async def get_db() -> AsyncIterator[AsyncSession]:
     async with get_session_factory()() as session:
         yield session
 
@@ -105,16 +112,19 @@ async def check_db_health() -> tuple[bool, float]:
 # Usage: async with AsyncSessionLocal() as session: ...
 class AsyncSessionLocal:
     """Context manager alias for get_session_factory()()."""
-    def __init__(self):
+    def __init__(self) -> None:
         self._session: AsyncSession | None = None
 
     async def __aenter__(self) -> AsyncSession:
         self._session = get_session_factory()()
         return await self._session.__aenter__()
 
-    async def __aexit__(self, *exc_info):
+    async def __aexit__(
+        self, exc_type: type[BaseException] | None, exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         if self._session is not None:
             session = self._session
             self._session = None
-            return await session.__aexit__(*exc_info)
+            await session.__aexit__(exc_type, exc, traceback)
         return None

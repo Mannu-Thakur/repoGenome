@@ -55,7 +55,7 @@ class FastAPIExtractor:
                 func_name = node.value.func.id if isinstance(node.value.func, ast.Name) else (
                     node.value.func.attr if isinstance(node.value.func, ast.Attribute) else ""
                 )
-                if func_name == "APIRouter":
+                if func_name in {"APIRouter", "FastAPI"}:
                     prefix_val = ""
                     for kw in node.value.keywords:
                         if kw.arg == "prefix" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
@@ -85,15 +85,30 @@ class FastAPIExtractor:
                 if not isinstance(dec, ast.Call) or not isinstance(dec.func, ast.Attribute):
                     continue
                 method = dec.func.attr.lower()
-                if method not in HTTP_METHODS:
+                if method not in HTTP_METHODS and method != "api_route":
                     continue
                 owner = dec.func.value.id if isinstance(dec.func.value, ast.Name) else ""
                 if owner and owner not in router_prefixes and owner not in {"app", "router", "api_router"}:
                     continue
 
-                raw_path = "/"
-                if dec.args and isinstance(dec.args[0], ast.Constant) and isinstance(dec.args[0].value, str):
-                    raw_path = dec.args[0].value
+                options = {kw.arg: kw.value for kw in dec.keywords}
+                path = dec.args[0] if dec.args else options.get("path")
+                if not isinstance(path, ast.Constant) or not isinstance(path.value, str):
+                    continue
+                raw_path = path.value
+                methods = [method.upper()]
+                if method == "api_route":
+                    declared = options.get("methods")
+                    methods = ["GET"]
+                    if isinstance(declared, (ast.List, ast.Tuple, ast.Set)):
+                        methods = list(dict.fromkeys(
+                            item.value.upper() for item in declared.elts
+                            if isinstance(item, ast.Constant) and isinstance(item.value, str)
+                        ))
+                    elif declared is not None:
+                        continue
+                    if not methods:
+                        continue
                 prefix = router_prefixes.get(owner, "")
                 full_path = f"{prefix}{raw_path}" if prefix else raw_path
                 if not full_path:
@@ -105,11 +120,11 @@ class FastAPIExtractor:
                         response_model = ast.unparse(kw.value)
 
                 request_model = None
-                for arg in node.args.args:
-                    if arg.arg in {"request", "db", "session", "service", "current_user"}:
+                for param in [*node.args.args, *node.args.kwonlyargs]:
+                    if param.arg in {"request", "db", "session", "service", "current_user"}:
                         continue
-                    if arg.annotation is not None:
-                        ann = ast.unparse(arg.annotation)
+                    if param.annotation is not None:
+                        ann = ast.unparse(param.annotation)
                         if ann not in {"str", "int", "float", "bool", "dict", "list", "Request", "Response"}:
                             request_model = ann
                             break
@@ -127,7 +142,7 @@ class FastAPIExtractor:
                     ApiEndpointData(
                         endpoint_id=uuid.uuid4(),
                         path=full_path,
-                        http_methods=[method.upper()],
+                        http_methods=methods,
                         handler=handler,
                         framework="fastapi",
                         request_model=request_model,

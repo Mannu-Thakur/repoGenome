@@ -1,4 +1,5 @@
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from app.core.config import settings
@@ -8,7 +9,7 @@ _UPLOAD_PATHS = {"/api/v1/repositories/upload"}
 
 
 class RequestSizeMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path.rstrip("/")
         if request.method.upper() == "POST" and path in _UPLOAD_PATHS:
             max_bytes = settings.security.max_upload_size_mb * 1024 * 1024

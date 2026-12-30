@@ -22,7 +22,7 @@ async def create_index(
     service: IndexService = Depends(get_index_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     await ensure_repository_access(db, repository_id, current_user, allowed_roles=_WRITE_ROLES)
     try:
         job = await service.submit_index_job(repository_id)
@@ -38,7 +38,7 @@ async def list_indexes(
     service: IndexService = Depends(get_index_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> list[dict[str, object]]:
     await ensure_repository_access(db, repository_id, current_user)
     try:
         jobs = await service.list_indexes(repository_id, limit=limit)

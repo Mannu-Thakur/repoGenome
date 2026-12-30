@@ -1,3 +1,4 @@
+from typing import Any
 import uuid
 import networkx as nx
 from app.analysis.architecture.algorithms import ArchitectureAlgorithms
@@ -5,7 +6,6 @@ from app.analysis.architecture.smell_detector import SmellDetector
 from app.analysis.risk.calculator import RiskCalculator
 from app.analysis.risk.policy import RiskPolicy
 from app.analysis.risk.rules import RiskRuleEngine
-from app.application.services.impact_service import _is_test_file
 from app.domain.enums import FindingType, RiskLevel
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
 
@@ -32,8 +32,8 @@ def _map_risk_level(raw: str) -> RiskLevel:
 class RiskAnalysisStage(BasePipelineStage):
     async def _execute(self, context: PipelineContext) -> StageResult:
         graph: nx.DiGraph = context.data.get("graph") or nx.DiGraph()
-        symbols: list[dict] = context.data.get("symbols") or []
-        git_churn: dict = context.data.get("git_churn") or {}
+        symbols: list[dict[str, Any]] = context.data.get("symbols") or []
+        git_churn: dict[str, Any] = context.data.get("git_churn") or {}
         session = context.data.get("db_session")
         version_id = context.repository_version_id
 
@@ -49,10 +49,7 @@ class RiskAnalysisStage(BasePipelineStage):
         )
 
         sym_by_id = {str(s["id"]): s for s in symbols}
-        all_files = [str(p) for p in (context.data.get("files") or [])]
-        test_files = [p.lower() for p in all_files if _is_test_file(p)]
-
-        findings: list[dict] = []
+        findings: list[dict[str, Any]] = []
         for smell in smells:
             node_key = str(smell.node)
             sym_info = sym_by_id.get(node_key)
@@ -79,15 +76,9 @@ class RiskAnalysisStage(BasePipelineStage):
             sid = str(sym["id"])
             churn_obj = git_churn.get(sym["file_path"])
             churn_score = float(getattr(churn_obj, "commit_count", 0)) if churn_obj else 0.0
-            sym_name_low = sym["name"].lower()
-            file_stem = sym["file_path"].rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
-            has_matching_test = any(
-                (sym_name_low and sym_name_low in tf) or (file_stem and file_stem in tf)
-                for tf in test_files
-            )
-            test_coverage_est = 0.8 if has_matching_test else 0.2
+            # File-name similarity cannot establish measured line coverage.
             summary = calculator.calculate_risk(
-                target_id=sym["file_path"],
+                target_id=f"{sym['file_path']}::{sym['name']}",
                 target_type="SYMBOL",
                 metrics={
                     "complexity": float(sym.get("complexity", 1)),
@@ -95,7 +86,6 @@ class RiskAnalysisStage(BasePipelineStage):
                     "fan_in": float(fan_in.get(sid, 0)),
                     "fan_out": float(fan_out.get(sid, 0)),
                     "centrality": float(centrality.get(sid, 0.0)),
-                    "test_coverage": test_coverage_est,
                 },
             )
             for finding in summary.findings:
@@ -104,7 +94,7 @@ class RiskAnalysisStage(BasePipelineStage):
                         "finding_type": _map_finding_type(finding.finding_type),
                         "severity": _map_risk_level(finding.severity),
                         "score": round(summary.overall_risk_score, 2),
-                        "target_type": "FILE",
+                        "target_type": "SYMBOL",
                         "target_id": sym["file_path"],
                         "target_name": sym["name"],
                         "description": finding.description,

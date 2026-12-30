@@ -1,3 +1,4 @@
+from typing import Any
 import re
 from app.analysis.event_analysis.detector import EventDetector
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
@@ -34,7 +35,7 @@ class EventAnalysisStage(BasePipelineStage):
         if workspace:
             event_frameworks = await EventDetector().detect_event_frameworks(workspace)
 
-        events: list[dict] = []
+        events: list[dict[str, Any]] = []
         for rel_path, source_code in file_sources.items():
             for line_no, line in enumerate(source_code.splitlines(), start=1):
                 stripped = line.lstrip()

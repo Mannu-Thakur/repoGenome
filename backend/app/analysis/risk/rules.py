@@ -3,7 +3,7 @@ from app.analysis.risk.models import RiskFindingData
 from app.domain.enums.finding_type import FindingType
 
 class RiskRuleEngine:
-    def __init__(self, thresholds: Dict[str, float] = None):
+    def __init__(self, thresholds: Dict[str, float] | None = None) -> None:
         self.thresholds = thresholds or {
             "complexity_threshold": 20.0,
             "churn_threshold": 10.0,

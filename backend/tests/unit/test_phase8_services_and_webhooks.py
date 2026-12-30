@@ -116,6 +116,15 @@ def test_symbol_idor_guard_deleted_repos_weighted_risks_and_db_enrichment(
         # Short symbol name 'id' does not falsely match 'test_video.py'
         async def _check_services():
             async with session_factory() as session:
+                endpoint = await ImpactService(session).calculate_impact(
+                    repo_a, {"target": "POST /orders", "depth": 1}
+                )
+                assert endpoint["found_target"]
+                assert endpoint["affected_components"][0]["id"] == str(sym_a)
+                wrong_method = await ImpactService(session).calculate_impact(
+                    repo_a, {"target": "DELETE /orders", "depth": 1}
+                )
+                assert not wrong_method["found_target"]
                 imp = await ImpactService(session).calculate_impact(repo_a, {"target": "id", "depth": 1})
                 assert all("video" not in t["testPath"] for t in imp["affected_tests"])
                 del_imp = await ImpactService(session).calculate_impact(repo_del, {"target": "DeletedSym"})
@@ -129,6 +138,7 @@ def test_symbol_idor_guard_deleted_repos_weighted_risks_and_db_enrichment(
 
                 risk_summary = await RiskService(session).get_risk_summary(repo_a)
                 assert risk_summary["total_findings"] == 2
+                assert risk_summary["findings_by_type"] == {"god_class": 1, "circular_dependency": 1}
                 # Weighted: 1 CRITICAL (25) + 1 LOW (2) = 27
                 assert risk_summary["risk_score"] == 27
                 assert (await RiskService(session).get_risk_summary(repo_del))["total_findings"] == 0
@@ -140,12 +150,25 @@ def test_symbol_idor_guard_deleted_repos_weighted_risks_and_db_enrichment(
                 assert metrics[repo_b]["symbols"] == 1
                 assert metrics[repo_del]["symbols"] == 0
 
+                for i in range(51):
+                    session.add(Symbol(
+                        id=uuid.uuid4(), repository_version_id=ver_a, file_id=file_a,
+                        name=f"helper{i}", qualified_name=f"orders.helper{i}",
+                        symbol_type=SymbolType.FUNCTION, language=LanguageCode.PYTHON,
+                        start_line=1, end_line=2, start_column=0, end_column=1, content_hash="h",
+                    ))
+                await session.flush()
+                result = await ImpactService(session).calculate_impact(repo_a, {"target": "app/orders.py"})
+                assert result["affected_symbols_count"] == 53
+                assert result["truncated"] and len(result["affected_components"]) == 50
+
         asyncio.run(_check_services())
 
         # Paginated risks expose target_name and graph_node_id
         r_page = client.get(f"/api/v1/repositories/{repo_a}/risks?limit=1&offset=0")
         assert r_page.status_code == 200
         assert len(r_page.json()) == 1
+        assert r_page.json()[0]["severity"] == "CRITICAL"
         assert r_page.json()[0]["target_name"] == "OrderHandler"
         assert r_page.json()[0]["graph_node_id"] == str(sym_a)
     finally:

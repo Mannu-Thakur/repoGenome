@@ -1,4 +1,5 @@
 import structlog
+from structlog.typing import EventDict, Processor
 import logging
 import sys
 from contextvars import ContextVar
@@ -6,14 +7,14 @@ from typing import Any
 
 request_id_var: ContextVar[str] = ContextVar('request_id', default='')
 
-def add_request_id(logger: Any, method_name: str, event_dict: dict) -> dict:
+def add_request_id(logger: Any, method_name: str, event_dict: EventDict) -> EventDict:
     req_id = request_id_var.get()
     if req_id:
         event_dict['request_id'] = req_id
     return event_dict
 
 def configure_logging(log_level: str = 'INFO', log_format: str = 'json') -> None:
-    processors = [
+    processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_logger_name,
         structlog.stdlib.add_log_level,
@@ -44,7 +45,8 @@ def configure_logging(log_level: str = 'INFO', log_format: str = 'json') -> None
     )
 
 def get_logger(name: str) -> structlog.BoundLogger:
-    return structlog.get_logger(name)
+    logger: structlog.BoundLogger = structlog.get_logger(name)
+    return logger
 
 def bind_request_id(request_id: str) -> None:
     request_id_var.set(request_id)

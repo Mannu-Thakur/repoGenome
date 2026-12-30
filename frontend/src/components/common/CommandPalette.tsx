@@ -62,6 +62,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  useEffect(() => {
+    if (isOpen) document.getElementById('command-' + selectedIndex)?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, selectedIndex, query]);
+
   if (!isOpen) return null;
 
   const commandItems: CommandItem[] = [
@@ -181,7 +185,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       id: `repo-${repo.id}`,
       category: 'Actions',
       title: `Switch Repo: ${repo.name}`,
-      description: `Branch: ${repo.branch || 'main'} • ${repo.stats?.files ? `${repo.stats.files} files indexed` : 'Connected'}`,
+      description: `Branch: ${repo.branch || (repo.source_type === 'archive' ? 'ZIP archive' : 'repository default')} • ${repo.stats?.files ? `${repo.stats.files} files indexed` : 'Connected'}`,
       icon: <GitBranch style={{ width: 16, height: 16, color: '#10b981' }} />,
       action: () => { setActiveRepository(repo); onClose(); },
       badge: 'Repo'
@@ -229,11 +233,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     >
       {/* 100% Pure Glassmorphism Modal Chassis - Spacious & Sleek */}
       <div
-        className="pure-glass-panel"
+        className="pure-glass-panel" role="dialog" aria-modal="true" aria-label="Command palette"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '92%',
-          maxWidth: '680px',
+          maxWidth: '680px', maxHeight: '85dvh', overflowWrap: 'anywhere',
           display: 'flex',
           flexDirection: 'column'
         }}
@@ -251,6 +255,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
           <Search style={{ width: 20, height: 20, color: '#38bdf8', flexShrink: 0 }} />
           <input
             ref={inputRef}
+            role="combobox" aria-label="Search commands" aria-expanded="true"
+            aria-controls="command-list"
+            aria-activedescendant={filteredItems[selectedIndex] ? 'command-' + selectedIndex : undefined}
             type="text"
             placeholder="Type a command or search architecture..."
             value={query}
@@ -291,7 +298,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
         </div>
 
         {/* Results List - Clean Spacious Gaps */}
-        <div style={{ maxHeight: '440px', overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div role="listbox" id="command-list" aria-label="Commands" style={{ maxHeight: '440px', overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           {filteredItems.length === 0 ? (
             <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
               No commands or tools matching &quot;{query}&quot;
@@ -301,9 +308,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
               const isSelected = idx === selectedIndex;
               return (
                 <div
-                  key={item.id}
+                  key={item.id} id={'command-' + idx} role="option" aria-selected={isSelected}
                   onClick={item.action}
-                  onMouseEnter={() => setSelectedIndex(idx)}
+                  onMouseMove={() => setSelectedIndex(idx)}
                   className={`pure-glass-item ${isSelected ? 'pure-glass-item-active' : ''}`}
                   style={{
                     display: 'flex',

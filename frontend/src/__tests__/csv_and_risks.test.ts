@@ -31,11 +31,13 @@ test('getRisks and getGraphNodes build clean query strings', async () => {
   try {
     await getRisks('repo-1', { severity: 'ALL', finding_type: 'god_class', limit: 50, offset: 100 });
     await getGraphNodes('repo-1', { limit: 1000, offset: 500 });
+    await getGraphNodes('repo-1', { offset: 1, versionId: 'v1', focusId: 'n2', includePrevious: true });
   } finally {
     globalThis.fetch = origFetch;
   }
 
-  assert.equal(seenUrls.length, 2);
+  assert.equal(seenUrls.length, 3);
+  assert.ok(seenUrls[2].endsWith('?offset=1&include_previous=true&version_id=v1&focus_id=n2'));
   assert.match(seenUrls[0], /\/repositories\/repo-1\/risks\?finding_type=god_class&limit=50&offset=100$/);
   assert.doesNotMatch(seenUrls[0], /severity=ALL/);
   assert.match(seenUrls[1], /\/repositories\/repo-1\/graph\/nodes\?limit=1000&offset=500$/);

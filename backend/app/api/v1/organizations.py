@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_active_user, User
 from app.domain.enums import MemberRole
-from app.domain.models import Project
+from app.domain.models import Membership, Organization, Project
 from app.infrastructure.postgres.repositories.organization_repository import OrganizationRepository
 from app.infrastructure.postgres.repositories.user_repository import UserRepository
 from app.infrastructure.postgres.session import get_db
@@ -16,12 +16,12 @@ router = APIRouter()
 
 
 class OrgCreate(BaseModel):
-    name: str
-    slug: str | None = None
+    name: str = Field(max_length=255)
+    slug: str | None = Field(default=None, max_length=255)
 
 
 class OrgUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=255)
 
 
 class MemberInvite(BaseModel):
@@ -61,8 +61,8 @@ def _parse_role(role_str: str) -> MemberRole:
         )
 
 
-def _serialize_org(org, role: MemberRole | None = None) -> dict:
-    payload = {
+def _serialize_org(org: Organization, role: MemberRole | None = None) -> dict[str, object]:
+    payload: dict[str, object] = {
         "id": str(org.id),
         "name": org.name,
         "slug": org.slug,
@@ -79,7 +79,7 @@ async def create_org(
     org_in: OrgCreate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, object]:
     name = org_in.name.strip()
     if not name:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Organization name is required")
@@ -90,7 +90,7 @@ async def create_org(
     if await org_repo.get_by_slug(slug):
         if org_in.slug:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Organization slug already exists")
-        slug = f"{base_slug}-{uuid.uuid4().hex[:6]}"
+        slug = f"{base_slug[:248]}-{uuid.uuid4().hex[:6]}"
 
     org = await org_repo.create(name=name, slug=slug)
     await org_repo.add_member(org.id, current_user.id, MemberRole.OWNER)
@@ -103,7 +103,7 @@ async def create_org(
 async def list_orgs(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> list[dict[str, object]]:
     org_repo = OrganizationRepository(db)
     orgs = await org_repo.list_by_user(current_user.id)
     results = []
@@ -118,7 +118,7 @@ async def get_org(
     org_id: str,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, object]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     org_repo = OrganizationRepository(db)
     org = await org_repo.get_by_id(org_uuid)
@@ -139,7 +139,7 @@ async def update_org(
     org_in: OrgUpdate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, object]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     org_repo = OrganizationRepository(db)
     org = await org_repo.get_by_id(org_uuid)
@@ -166,7 +166,7 @@ async def list_members(
     org_id: str,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> list[dict[str, object]]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     org_repo = OrganizationRepository(db)
     role = await org_repo.get_user_role(org_uuid, current_user.id)
@@ -192,7 +192,7 @@ async def invite_member(
     member_in: MemberInvite,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, object]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     org_repo = OrganizationRepository(db)
     actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
@@ -223,6 +223,18 @@ async def invite_member(
     }
 
 
+async def _require_another_owner(db: AsyncSession, org_id: uuid.UUID, target: uuid.UUID) -> None:
+    other = await db.scalar(
+        select(Membership.user_id).where(
+            Membership.organization_id == org_id,
+            Membership.role == MemberRole.OWNER,
+            Membership.user_id != target,
+        ).limit(1)
+    )
+    if other is None:
+        raise HTTPException(status_code=409, detail="An organization must keep at least one owner")
+
+
 @router.patch("/{org_id}/members/{user_id}")
 async def change_role(
     org_id: str,
@@ -230,9 +242,11 @@ async def change_role(
     update_in: MemberUpdate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, object]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     target_uuid = _parse_uuid(user_id, "user ID")
+    # Serialize removals and demotions before reading roles on PostgreSQL.
+    await db.scalar(select(Organization.id).where(Organization.id == org_uuid).with_for_update())
     org_repo = OrganizationRepository(db)
 
     actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
@@ -247,6 +261,8 @@ async def change_role(
     if (new_role == MemberRole.OWNER or existing_role == MemberRole.OWNER) and actor_role != MemberRole.OWNER:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can modify owner membership")
 
+    if existing_role == MemberRole.OWNER and new_role != MemberRole.OWNER:
+        await _require_another_owner(db, org_uuid, target_uuid)
     await org_repo.update_member_role(org_uuid, target_uuid, new_role)
     await db.commit()
     return {"user_id": str(target_uuid), "role": new_role.value, "message": f"Role updated to {new_role.value}"}
@@ -258,9 +274,11 @@ async def remove_member(
     user_id: str,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, str]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     target_uuid = _parse_uuid(user_id, "user ID")
+    # Serialize removals and demotions before reading roles on PostgreSQL.
+    await db.scalar(select(Organization.id).where(Organization.id == org_uuid).with_for_update())
     org_repo = OrganizationRepository(db)
 
     actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
@@ -278,20 +296,14 @@ async def remove_member(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners can remove an owner")
 
     if existing_role == MemberRole.OWNER:
-        members = await org_repo.list_members(org_uuid)
-        owner_count = sum(1 for _, m in members if m.role == MemberRole.OWNER)
-        if owner_count <= 1:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Cannot remove the last owner from an organization",
-            )
+        await _require_another_owner(db, org_uuid, target_uuid)
 
     await org_repo.remove_member(org_uuid, target_uuid)
     await db.commit()
     return {"message": "Member removed"}
 
 
-def _serialize_project(project: Project) -> dict:
+def _serialize_project(project: Project) -> dict[str, object]:
     return {
         "id": str(project.id),
         "organization_id": str(project.organization_id),
@@ -308,7 +320,7 @@ async def create_project(
     project_in: ProjectCreate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, object]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     org_repo = OrganizationRepository(db)
     actor_role = await org_repo.get_user_role(org_uuid, current_user.id)
@@ -340,7 +352,7 @@ async def list_projects(
     org_id: str,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> list[dict[str, object]]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     org_repo = OrganizationRepository(db)
     role = await org_repo.get_user_role(org_uuid, current_user.id)
@@ -363,7 +375,7 @@ async def delete_project(
     project_id: str,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict[str, str]:
     org_uuid = _parse_uuid(org_id, "organization ID")
     proj_uuid = _parse_uuid(project_id, "project ID")
     org_repo = OrganizationRepository(db)

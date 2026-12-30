@@ -1,6 +1,5 @@
 from uuid import UUID
 from datetime import datetime, timezone
-from typing import Any
 from sqlalchemy import select, update, exists
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgres.repositories.base_repository import BaseRepository
@@ -22,7 +21,7 @@ class UserRepository(BaseRepository[User]):
         )
         return result.scalar_one_or_none()
     
-    async def create(
+    async def create_user(
         self,
         email: str,
         hashed_password: str | None,

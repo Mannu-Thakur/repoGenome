@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analysis.architecture.algorithms import ArchitectureAlgorithms
 from app.analysis.architecture.layer_validator import LayerValidator
 from app.analysis.architecture.smell_detector import SmellDetector
-from app.domain.models import Dependency, FileRecord, Repository, RepositoryVersion, Symbol
+from app.domain.models import ApiEndpoint, Dependency, FileRecord, Repository, RepositoryVersion, Symbol
 
 logger = structlog.get_logger(__name__)
 
@@ -70,6 +70,16 @@ class ArchitectureService:
             symbols_by_id[sid] = sym
             graph.add_node(sid, name=sym.name, file_path=files_map.get(sym.file_id, ""))
 
+        handler_ids = await self.session.scalars(
+            select(ApiEndpoint.handler_symbol_id).where(
+                ApiEndpoint.repository_version_id == version_id,
+                ApiEndpoint.handler_symbol_id.is_not(None),
+            )
+        )
+        for handler_id in handler_ids:
+            if str(handler_id) in graph:
+                graph.nodes[str(handler_id)]["is_api_handler"] = True
+
         for dep in deps:
             src = str(dep.source_symbol_id)
             tgt = str(dep.target_symbol_id)
@@ -103,7 +113,7 @@ class ArchitectureService:
         sccs = algos.find_strongly_connected_components()
 
         communities_raw: List[set[str]] = []
-        if edge_count > 0:
+        if node_count > 0:
             try:
                 communities_raw = algos.detect_communities()
             except Exception as err:

@@ -1,8 +1,13 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver
+
 class RiskQueries:
-    def __init__(self, driver):
+    def __init__(self, driver: "AsyncDriver") -> None:
         self.driver = driver
         
-    async def compute_node_metrics(self, node_id: str) -> dict:
+    async def compute_node_metrics(self, node_id: str) -> dict[str, object]:
         async with self.driver.session() as session:
             result = await session.run("""
                 MATCH (n {id: $node_id})
@@ -17,7 +22,7 @@ class RiskQueries:
 
     async def get_high_degree_nodes(
         self, repository_version_id: str, min_degree: int = 10
-    ) -> list[dict]:
+    ) -> list[dict[str, object]]:
         async with self.driver.session() as session:
             result = await session.run("""
                 MATCH (n:Symbol {repository_version_id: $version_id})

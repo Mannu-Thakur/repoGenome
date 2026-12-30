@@ -11,12 +11,14 @@ from app.domain.models import (
     Project,
     Repository,
     RepositorySource,
+    RepositoryBranch,
     Symbol,
     FileRecord,
     RiskFinding,
     ApiEndpoint,
     RepositoryVersion,
 )
+from app.core.config import settings
 from app.domain.enums import SourceType, JobType, JobTrigger
 from app.schemas.repository import RepositoryCreate
 from app.infrastructure.filesystem.archive import extractor as archive_extractor
@@ -48,7 +50,7 @@ class RepositoryService:
             project_id=repo_in.project_id,
             name=repo_in.name,
         )
-        source_url_str = str(repo_in.source_url or "https://github.com/repoGenome/backend")
+        source_url_str = repo_in.source_url
         source = RepositorySource(
             id=uuid.uuid4(),
             repository_id=repo_id,
@@ -59,18 +61,24 @@ class RepositoryService:
         self.session.add(source)
         await self.session.flush()
 
+        branch = (repo_in.branch or "").strip() or None
+        if branch:
+            self.session.add(RepositoryBranch(source_id=source.id, name=branch, is_default=True))
+
         job_repo = IndexJobRepository(self.session)
         job = await job_repo.create_job(
             repository_id=repo_id,
             job_type=JobType.FULL,
             trigger=JobTrigger.MANUAL,
-            commit_sha=repo_in.branch or "head",
+            commit_sha="head",
         )
         await self.session.commit()
         await self.session.refresh(repo)
 
+        repo.branch = branch
+        repo.source_type = source.source_type
         _spawn_background_task(
-            self._background_index(repo_id, str(source_url_str), branch=repo_in.branch, job_id=job.id)
+            self._background_index(repo_id, str(source_url_str), branch=branch, job_id=job.id)
         )
 
         metrics = await self.get_repository_metrics(repo_id)
@@ -86,7 +94,7 @@ class RepositoryService:
         branch: Optional[str] = None,
         project_id: Optional[uuid.UUID] = None,
     ) -> Repository:
-        archive_extractor.extract_zip(archive_path, extracted_dir)
+        await asyncio.to_thread(archive_extractor.extract_zip, archive_path, extracted_dir)
 
         repo_id = uuid.uuid4()
         repo = Repository(id=repo_id, name=name, project_id=project_id)
@@ -105,7 +113,7 @@ class RepositoryService:
             repository_id=repo_id,
             job_type=JobType.FULL,
             trigger=JobTrigger.MANUAL,
-            commit_sha=branch or "upload",
+            commit_sha="upload",
         )
         await self.session.commit()
         await self.session.refresh(repo)
@@ -120,6 +128,7 @@ class RepositoryService:
             )
         )
 
+        repo.source_type = SourceType.ARCHIVE
         repo.stats = await self.get_repository_metrics(repo_id)
         logger.info("Repository created from ZIP archive", repo_id=str(repo_id), job_id=str(job.id))
         return repo
@@ -146,6 +155,25 @@ class RepositoryService:
             cleanup_dir=cleanup_dir,
         )
 
+    async def _attach_sources(self, repos: List[Repository]) -> None:
+        # Only expose the source kind and branch, never local paths or credentialed URLs.
+        by_id = {repo.id: repo for repo in repos}
+        stmt = (
+            select(RepositorySource.repository_id, RepositorySource.source_type, RepositoryBranch.name)
+            .outerjoin(
+                RepositoryBranch,
+                (RepositoryBranch.source_id == RepositorySource.id)
+                & RepositoryBranch.is_default.is_(True),
+            )
+            .where(RepositorySource.repository_id.in_(list(by_id)))
+            .order_by(RepositorySource.created_at.desc())
+        )
+        for repo_id, kind, branch in await self.session.execute(stmt):
+            repo = by_id.pop(repo_id, None)
+            if repo is not None:
+                repo.source_type = kind
+                repo.branch = branch
+
     async def list_repositories(
         self,
         allowed_org_ids: Optional[set[uuid.UUID]] = None,
@@ -156,7 +184,9 @@ class RepositoryService:
             .where(Repository.deleted_at.is_(None))
         )
         if allowed_org_ids is not None:
-            if allowed_org_ids:
+            if settings.app_env != "development":
+                stmt = stmt.where(Project.organization_id.in_(list(allowed_org_ids)))
+            elif allowed_org_ids:
                 stmt = stmt.where(
                     or_(
                         Repository.project_id.is_(None),
@@ -169,6 +199,7 @@ class RepositoryService:
         repos = list(result.scalars().all())
         if not repos:
             return []
+        await self._attach_sources(repos)
         metrics_map = await self.get_metrics_batch([r.id for r in repos])
         for r in repos:
             r.stats = metrics_map.get(
@@ -180,7 +211,10 @@ class RepositoryService:
     async def get_repository(self, repo_id: uuid.UUID) -> Optional[Repository]:
         stmt = select(Repository).where(Repository.id == repo_id, Repository.deleted_at.is_(None))
         result = await self.session.execute(stmt)
-        return result.scalars().first()
+        repo = result.scalars().first()
+        if repo:
+            await self._attach_sources([repo])
+        return repo
 
     async def soft_delete_repository(self, repo_id: uuid.UUID) -> bool:
         repo = await self.get_repository(repo_id)
@@ -201,7 +235,7 @@ class RepositoryService:
 
         ver_rows = (
             await self.session.execute(
-                select(RepositoryVersion.id, RepositoryVersion.repository_id)
+                select(RepositoryVersion.id, RepositoryVersion.repository_id, RepositoryVersion.created_at)
                 .join(Repository, RepositoryVersion.repository_id == Repository.id)
                 .where(RepositoryVersion.repository_id.in_(repo_ids), Repository.deleted_at.is_(None))
                 .order_by(RepositoryVersion.created_at.desc())
@@ -213,10 +247,14 @@ class RepositoryService:
         # Count metrics from each repository's latest version only to avoid double-counting re-indexes
         version_to_repo: Dict[uuid.UUID, uuid.UUID] = {}
         seen_repos: set[uuid.UUID] = set()
-        for vid, rid in ver_rows:
+        for vid, rid, indexed_at in ver_rows:
             if rid is not None and rid not in seen_repos:
                 seen_repos.add(rid)
                 version_to_repo[vid] = rid
+                # SQLite drops the UTC offset when reading timezone-aware timestamps.
+                if indexed_at.tzinfo is None:
+                    indexed_at = indexed_at.replace(tzinfo=timezone.utc)
+                metrics[rid]["last_indexed_at"] = indexed_at.isoformat()
         version_ids = list(version_to_repo.keys())
 
         async def _accumulate(model: Any, field: str) -> None:

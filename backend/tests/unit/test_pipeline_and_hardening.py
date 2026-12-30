@@ -179,6 +179,27 @@ class Widget(Base):
         asyncio.run(engine.dispose())
 
 
+async def test_refresh_token_claim_is_atomic() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.api.v1.auth import _revoke_token_jti
+
+    token = str(uuid.uuid4())
+    expiry = datetime.now(timezone.utc) + timedelta(hours=1)
+    with patch("app.infrastructure.redis.client.get_redis_client", return_value=None):
+        claims = await asyncio.gather(*(_revoke_token_jti(token, expiry) for _ in range(10)))
+        assert sum(claims) == 1
+
+    class FakeRedis:
+        async def set(self, key: str, value: str, *, ex: int, nx: bool) -> bool:
+            assert key.startswith("revoked_jti:") and value == "1"
+            assert 0 < ex <= 3600 and nx
+            return False
+
+    with patch("app.infrastructure.redis.client.get_redis_client", return_value=FakeRedis()):
+        assert not await _revoke_token_jti(str(uuid.uuid4()), expiry)
+
+
 def test_refresh_revocation_logout_and_audit_trail(tmp_path):
     engine, session_factory = _make_isolated_session_factory(tmp_path)
     try:
@@ -198,6 +219,13 @@ def test_refresh_revocation_logout_and_audit_trail(tmp_path):
         tokens = login_res.json()
         access_tok = tokens["access_token"]
         refresh_tok = tokens["refresh_token"]
+        for token, expected in [(access_tok, 200), (refresh_tok, 401)]:
+            response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+            assert response.status_code == expected
+        assert client.post(
+            "/api/v1/auth/register",
+            json={"email": "new@example.com", "password": "Password123!", "full_name": "   "},
+        ).status_code == 422
 
         # Refresh rotates token; reusing old refresh token fails with 401
         ref1 = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_tok})

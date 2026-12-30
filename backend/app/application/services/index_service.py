@@ -9,15 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.pipeline_runner import run_index_pipeline_for_job
 from app.application.services.repository_service import _spawn_background_task
-from app.core.exceptions import NotFoundError
-from app.domain.enums import JobTrigger, JobType
-from app.domain.models import IndexJob, Repository, RepositorySource
+from app.core.exceptions import JobAlreadyRunningError, NotFoundError, RepoGenomeError
+from app.domain.enums import JobTrigger, JobType, SourceType
+from app.domain.models import IndexJob, Repository, RepositoryBranch, RepositorySource
 from app.infrastructure.postgres.repositories.index_job_repository import IndexJobRepository
 
 logger = structlog.get_logger(__name__)
 
 
-def serialize_index_job(job: IndexJob) -> dict:
+def serialize_index_job(job: IndexJob) -> dict[str, object]:
     return {
         "job_id": str(job.id),
         "id": str(job.id),
@@ -45,11 +45,13 @@ class IndexService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def _resolve_repository_source(self, repository_id: uuid.UUID) -> tuple[Repository, Optional[RepositorySource]]:
+    async def _resolve_repository_source(self, repository_id: uuid.UUID, *, lock: bool = False) -> tuple[Repository, Optional[RepositorySource]]:
         repo_stmt = select(Repository).where(
             Repository.id == repository_id,
             Repository.deleted_at.is_(None),
         )
+        if lock:
+            repo_stmt = repo_stmt.with_for_update()
         repo = (await self.session.execute(repo_stmt)).scalars().first()
         if not repo:
             raise NotFoundError(f"Repository '{repository_id}' not found")
@@ -70,9 +72,25 @@ class IndexService:
         commit_sha: str = "head",
         run_async: bool = True,
     ) -> IndexJob:
-        repo, source = await self._resolve_repository_source(repository_id)
+        repo, source = await self._resolve_repository_source(repository_id, lock=True)
 
+        if source and source.source_type == SourceType.ARCHIVE:
+            raise RepoGenomeError(
+                "ZIP contents are temporary. Upload the archive again to index it.",
+                code="ARCHIVE_REUPLOAD_REQUIRED",
+                status_code=409,
+            )
+        branch = None
+        if source:
+            branch = await self.session.scalar(
+                select(RepositoryBranch.name).where(
+                    RepositoryBranch.source_id == source.id,
+                    RepositoryBranch.is_default.is_(True),
+                )
+            )
         job_repo = IndexJobRepository(self.session)
+        if await job_repo.get_active_job(repository_id):
+            raise JobAlreadyRunningError()
         job = await job_repo.create_job(
             repository_id=repository_id,
             job_type=job_type,
@@ -87,7 +105,7 @@ class IndexService:
 
         if run_async:
             _spawn_background_task(
-                self.run_index_job_background(job.id, repository_id, source_url, is_default_backend)
+                self.run_index_job_background(job.id, repository_id, source_url, is_default_backend, branch)
             )
 
         logger.info("Index job submitted", job_id=str(job.id), repository_id=str(repository_id))
@@ -104,6 +122,7 @@ class IndexService:
         repository_id: uuid.UUID,
         source_url: Optional[str],
         is_default_backend: bool = False,
+        branch: Optional[str] = None,
     ) -> None:
         workspace_path: Optional[str] = None
         if source_url and os.path.isdir(source_url):
@@ -117,5 +136,6 @@ class IndexService:
             job_id=job_id,
             repository_id=repository_id,
             workspace_path=workspace_path,
+            branch=branch,
             source_url=source_url if not workspace_path else None,
         )

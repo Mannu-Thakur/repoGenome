@@ -1,17 +1,11 @@
 """C++ analyzer."""
 from typing import Any
-import tree_sitter
-try:
-    import tree_sitter_cpp
-except ImportError:
-    tree_sitter_cpp = None
 
-from app.analysis.parser.base import LanguageAnalyzer
+from app.analysis.parser.base import TreeSitterAnalyzer
 from app.analysis.parser.registry import register_analyzer
 from app.analysis.symbols.models import (
     CallRelation,
     ImportRelation,
-    Location,
     ResolutionStatus,
     Symbol,
     SymbolType,
@@ -20,29 +14,8 @@ from app.analysis.symbols.models import (
 
 @register_analyzer("cpp")
 @register_analyzer("c")  # Fixed: .c and .h files detected as "c" were crashing with ValueError
-class CppAnalyzer(LanguageAnalyzer):
-    def __init__(self) -> None:
-        if tree_sitter_cpp:
-            self.lang = tree_sitter.Language(tree_sitter_cpp.language())
-            self.parser = tree_sitter.Parser(self.lang)
-        else:
-            self.lang = None
-            self.parser = None
-
-    def parse(self, source_code: str, file_path: str) -> Any:
-        # Fixed: guard against None parser when tree-sitter-cpp binary is unavailable
-        if self.parser is None:
-            return None
-        return self.parser.parse(bytes(source_code, "utf8"))
-
-
-    def _get_location(self, node: Any) -> Location:
-        return Location(
-            start_point=node.start_point,
-            end_point=node.end_point,
-            start_byte=node.start_byte,
-            end_byte=node.end_byte,
-        )
+class CppAnalyzer(TreeSitterAnalyzer):
+    grammar = "cpp"
 
     def extract_symbols(
         self, tree: Any, source_code: str, file_path: str, repo_version_id: str
@@ -71,8 +44,13 @@ class CppAnalyzer(LanguageAnalyzer):
                         walk(child, name)
             elif node.type == "function_definition":
                 decl_node = node.child_by_field_name("declarator")
+                # Peel pointer, reference and parameter declarators off the identifier.
+                while decl_node and decl_node.child_by_field_name("declarator"):
+                    decl_node = decl_node.child_by_field_name("declarator")
                 if decl_node:
-                    name = source_bytes[decl_node.start_byte : decl_node.end_byte].decode("utf8")
+                    full_name = source_bytes[decl_node.start_byte : decl_node.end_byte].decode("utf8")
+                    scope, _, name = full_name.rpartition("::")
+                    parent_name = scope or parent_name
                     sym_type = SymbolType.METHOD if parent_name else SymbolType.FUNCTION
                     symbols.append(
                         Symbol(

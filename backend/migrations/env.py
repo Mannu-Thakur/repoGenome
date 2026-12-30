@@ -9,7 +9,7 @@ from app.infrastructure.postgres.base import Base
 import os
 config = context.config
 db_url = settings.database.url or os.environ.get('DATABASE_URL', '')
-config.set_main_option('sqlalchemy.url', db_url)
+config.set_main_option('sqlalchemy.url', db_url.replace('%', '%%'))
 
 target_metadata = Base.metadata
 

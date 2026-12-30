@@ -1,11 +1,14 @@
 import os
+
+from app.core.config import settings
+from app.analysis.parser.language_detector import LanguageDetector
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
 
 IGNORED_DIRS = {
     "node_modules", ".git", "__pycache__", "venv", ".venv",
     ".pytest_cache", "dist", "build", ".mypy_cache", ".ruff_cache",
 }
-SUPPORTED_EXTENSIONS = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".java", ".cpp", ".cc", ".c", ".h", ".sql"}
+SUPPORTED_EXTENSIONS = set(LanguageDetector.EXTENSIONS) | {".sql"}
 MAX_FILE_BYTES = 2 * 1024 * 1024  # 2MB per source file
 
 
@@ -28,14 +31,18 @@ class NormalizeStage(BasePipelineStage):
 
         workspace_real = os.path.realpath(workspace)
         files: list[str] = []
+        total_bytes = 0
+        budget = min(settings.workers.max_repo_size_mb, settings.workers.max_source_size_mb)
         for root, dirnames, filenames in os.walk(workspace):
-            dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+            if len(os.path.relpath(root, workspace).split(os.sep)) >= 64 and dirnames:
+                return StageResult(success=False, message="Directory depth limit exceeded")
+            dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS and not os.path.islink(os.path.join(root, d))]
             for filename in filenames:
                 ext = os.path.splitext(filename)[1].lower()
                 if ext not in SUPPORTED_EXTENSIONS:
                     continue
                 abs_path = os.path.join(root, filename)
-                if os.path.islink(abs_path):
+                if os.path.islink(abs_path) or not os.path.isfile(abs_path):
                     continue
                 try:
                     if os.path.commonpath([workspace_real, os.path.realpath(abs_path)]) != workspace_real:
@@ -46,10 +53,17 @@ class NormalizeStage(BasePipelineStage):
                 if changed_filter is not None and rel_path not in changed_filter:
                     continue
                 try:
-                    if os.path.getsize(abs_path) > MAX_FILE_BYTES:
+                    size = os.path.getsize(abs_path)
+                    if size > MAX_FILE_BYTES:
                         continue
+                    with open(abs_path, "rb") as stream:
+                        if b"\x00" in stream.read(8192):
+                            continue
                 except OSError:
                     continue
+                total_bytes += size
+                if total_bytes > budget * 1024 * 1024 or len(files) >= settings.workers.max_source_files:
+                    return StageResult(success=False, message="Source analysis budget exceeded")
                 files.append(rel_path)
 
         files.sort()

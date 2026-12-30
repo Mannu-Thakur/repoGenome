@@ -1,3 +1,4 @@
+from typing import Any
 import uuid
 from app.domain.enums import LanguageCode, SymbolType
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
@@ -17,27 +18,24 @@ def _map_lang(lang_str: str) -> LanguageCode:
 
 def _map_symbol_type(type_str: str) -> SymbolType:
     low = (type_str or "").lower()
-    if "class" in low:
+    if low == "struct":
         return SymbolType.CLASS
-    if "method" in low:
-        return SymbolType.METHOD
-    if "interface" in low:
-        return SymbolType.INTERFACE
-    if "module" in low:
-        return SymbolType.MODULE
-    return SymbolType.FUNCTION
+    try:
+        return SymbolType(low)
+    except ValueError:
+        return SymbolType.FUNCTION
 
 
 class SymbolExtractionStage(BasePipelineStage):
     async def _execute(self, context: PipelineContext) -> StageResult:
-        parsed_files: dict = context.data.get("ast") or {}
+        parsed_files: dict[str, Any] = context.data.get("ast") or {}
         file_sources: dict[str, str] = context.data.get("file_sources") or {}
         file_hashes: dict[str, str] = context.data.get("file_hashes") or {}
         languages: dict[str, str] = context.data.get("languages") or {}
         session = context.data.get("db_session")
         version_id = context.repository_version_id
 
-        extracted_symbols: list[dict] = []
+        extracted_symbols: list[dict[str, Any]] = []
         file_id_map: dict[str, uuid.UUID] = {}
         symbol_id_map: dict[str, uuid.UUID] = {}
 
@@ -80,6 +78,7 @@ class SymbolExtractionStage(BasePipelineStage):
                     "id": sym_id,
                     "name": sym.name,
                     "qualified_name": qual_name,
+                    "default_export": bool(getattr(sym, "attributes", {}).get("default_export")),
                     "symbol_type": _map_symbol_type(sym_type_raw),
                     "file_path": rel_path,
                     "language": lang_code,

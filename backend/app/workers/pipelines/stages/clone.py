@@ -1,4 +1,5 @@
 import os
+import uuid
 from app.infrastructure.git.clone_manager import clone_manager
 from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineContext, StageResult
 
@@ -16,15 +17,28 @@ class CloneStage(BasePipelineStage):
         if not source_url:
             return StageResult(success=False, message="No workspace_path or source_url provided")
 
-        if os.path.isdir(source_url):
-            context.workspace_path = source_url
-            return StageResult(success=True, message=f"Using local repository path {source_url}")
-
-        if source_url.startswith(("http://", "https://", "git://", "git@")):
+        if source_url.startswith("https://"):
             cloned_path = await clone_manager.shallow_clone(source_url, branch=branch)
             context.workspace_path = str(cloned_path)
             context.data["cloned_path"] = cloned_path
             context.data["cleanup_workspace"] = True
-            return StageResult(success=True, message=f"Cloned repository to {cloned_path}")
+            sha = await clone_manager.head_sha(cloned_path)
+            expected = (context.data.get("webhook_payload") or {}).get("after")
+            if expected and expected.lower() != sha:
+                return StageResult(success=False, message="Branch moved since the webhook event")
+            session = context.data.get("db_session")
+            if session is not None and context.repository_version_id:
+                from app.domain.models import IndexJob, RepositoryVersion
 
-        return StageResult(success=False, message=f"Unsupported or missing repository source: {source_url}")
+                job = await session.get(IndexJob, uuid.UUID(str(context.job_id)))
+                version = await session.get(
+                    RepositoryVersion, uuid.UUID(str(context.repository_version_id))
+                )
+                if not job or not version:
+                    return StageResult(success=False, message="Missing job or version")
+                job.commit_sha = version.commit_sha = sha
+                await session.flush()
+            context.data["commit_sha"] = sha
+            return StageResult(success=True, message="Cloned repository")
+
+        return StageResult(success=False, message="Unsupported or missing repository source")

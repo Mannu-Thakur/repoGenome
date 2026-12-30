@@ -9,7 +9,7 @@ class GitAnalysisAggregator:
     def aggregate_commit_history(self, commits: List[CommitData]) -> List[CommitData]:
         return sorted(commits, key=lambda c: c.timestamp, reverse=True)
 
-    def calculate_file_churn(self, commits: List[CommitData], file_stats_map: Dict[str, Dict[str, int]]) -> Dict[str, FileChurn]:
+    def calculate_file_churn(self, commits: List[CommitData], file_stats_map: dict[str, dict[str, dict[str, int]]]) -> Dict[str, FileChurn]:
         churn_map: Dict[str, FileChurn] = {}
         for commit in commits:
             for file_path in commit.files_changed:
@@ -49,8 +49,10 @@ class GitAnalysisAggregator:
         max_churn = max((c.commit_count for c in churn_map.values()), default=1)
         max_complexity = max((complexity_map.get(f, 0.0) for f in churn_map.keys()), default=1.0)
         
-        if max_churn == 0: max_churn = 1
-        if max_complexity == 0: max_complexity = 1.0
+        if max_churn == 0:
+            max_churn = 1
+        if max_complexity == 0:
+            max_complexity = 1.0
         
         for file_path, churn in churn_map.items():
             complexity = complexity_map.get(file_path, 0.0)

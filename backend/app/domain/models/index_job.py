@@ -1,9 +1,14 @@
+from typing import TYPE_CHECKING
 import uuid
 from datetime import datetime
 from sqlalchemy import String, Integer, ForeignKey, Enum as SQLEnum, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.infrastructure.postgres.base import Base, UUIDMixin, TimestampMixin
 from app.domain.enums import JobType, JobStatus, JobTrigger
+
+if TYPE_CHECKING:
+    from app.domain.models import IndexStage, Repository
+
 
 class IndexJob(Base, UUIDMixin, TimestampMixin):
     __tablename__ = 'index_jobs'

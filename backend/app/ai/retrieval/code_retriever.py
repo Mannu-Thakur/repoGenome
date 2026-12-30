@@ -2,7 +2,7 @@ import uuid
 import structlog
 from typing import List, Dict, Any, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import and_, select, or_
 from app.domain.models import Symbol, FileRecord
 
 logger = structlog.get_logger(__name__)
@@ -44,7 +44,14 @@ class CodeRetriever:
 
             stmt = (
                 select(Symbol, FileRecord)
-                .join(FileRecord, Symbol.file_id == FileRecord.id, isouter=True)
+                .join(
+                    FileRecord,
+                    and_(
+                        Symbol.file_id == FileRecord.id,
+                        Symbol.repository_version_id == FileRecord.repository_version_id,
+                    ),
+                    isouter=True,
+                )
                 .where(or_(*filters))
             )
             if repository_version_id is not None:

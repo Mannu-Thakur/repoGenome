@@ -15,6 +15,8 @@
   --theme-color-3: #28323c;
 
   /* App Surface Hierarchy — Heavy Optical Glass Translucency */
+  --bg-secondary: #1e2227;
+  --bg-tertiary: #24292e;
   --bg-deep: #0a0d10;
   --bg-base: rgba(22, 28, 36, 0.42);
   --bg-surface: rgba(22, 28, 36, 0.32);
@@ -71,6 +73,8 @@
 
 /* Crisp Frosted Pure Light Theme */
 [data-theme="light"] {
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #f1f5f9;
   --bg-deep: #e8eef4;
   --bg-base: rgba(255, 255, 255, 0.42);
   --bg-surface: rgba(255, 255, 255, 0.32);
@@ -163,6 +167,7 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg-deep);
   position: relative;
@@ -995,7 +1000,7 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
   background: var(--bg-secondary, #1e2227);
   border: 1px solid rgba(255, 255, 255, 0.04);
   border-radius: 18px;
-  overflow: hidden;
+  overflow-x: auto;
   box-shadow: 6px 6px 18px rgba(0, 0, 0, 0.45), -6px -6px 18px rgba(255, 255, 255, 0.03);
 }
 
@@ -2089,3 +2094,166 @@ code, pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 
 
 
+
+[data-theme="light"] :is(.glass-navbar, .stat-card, .glass-table-wrap, .filter-bar,
+  .neo-btn, .dropdown-trigger, .dropdown-menu, .glass-sidebar) {
+  background: var(--bg-secondary);
+  border-color: #dbe4ee;
+  box-shadow: 0 3px 14px #0f172a12;
+}
+[data-theme="light"] :is(.search-input-wrap, .filter-tab-group, .theme-switcher-pill,
+  .cmd-search-capsule, .glass-table thead th, .glass-input) {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px #dbe4ee;
+}
+[data-theme="light"] :is(.filter-tab.active, .nav-item.active, .dropdown-item.selected,
+  .neo-btn:hover, .dropdown-item:hover, .dropdown-trigger:hover, .nav-item:hover) {
+  color: #075985;
+  background: #e0f2fe;
+}
+button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.graph-empty {
+  height: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
+.graph-empty p { width: 100%; overflow-wrap: anywhere; }
+.branch-badge, .repo-switcher .item-meta {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glass-table-wrap .glass-table { min-width: max-content; }
+.glass-table-title { position: sticky; left: 0; }
+.search-input-wrap input { min-width: 0; }
+.graph-select {
+  font-size: 12px;
+  max-width: 145px;
+  min-height: 32px;
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  padding: 4px;
+}
+.graph-toolbar { max-height: 40%; overflow: auto; flex-shrink: 0; }
+.graph-toolbar > div { flex-wrap: wrap; min-width: 0; }
+@media (max-width: 1160px) {
+  .glass-navbar .cmd-search-capsule, .glass-navbar .branch-badge,
+  .glass-navbar .status-pill, .glass-navbar .neo-btn span { display: none !important; }
+  .glass-navbar { padding: 0 12px; }
+  .glass-navbar [aria-label="RepoGenome Home"] > div + div { display: none !important; }
+  .repo-switcher .dropdown-trigger { max-width: 190px !important; }
+}
+@media (max-width: 900px) {
+  .section-header, .filter-bar, .filter-tab-group, .glass-table-title { flex-wrap: wrap; gap: 10px; }
+  .search-input-wrap { flex-basis: 100%; max-width: none; }
+  .glass-navbar .live-health-capsule, .glass-navbar .nav-breadcrumb-slash { display: none !important; }
+}
+@media (min-width: 769px) {
+  .mobile-sidebar-backdrop.open { display: none; }
+}
+@media (max-width: 768px) {
+  .glass-navbar .hide-on-mobile { display: none !important; }
+  .glass-sidebar:not(.open) { visibility: hidden; }
+  .main-content, .main-content.full-height-view { padding: 12px; }
+  .repo-switcher .dropdown-menu {
+    position: fixed;
+    inset: 56px 10px auto;
+    min-width: 0;
+    max-height: calc(100dvh - 70px);
+    overflow-y: auto;
+  }
+  .repo-switcher .dropdown-trigger {
+    width: clamp(110px, calc(100vw - 300px), 190px);
+    min-width: 0 !important;
+  }
+  .filter-tab { padding: 6px 9px; }
+  .graph-toolbar { padding: 8px !important; }
+}
+@media (max-width: 450px) {
+  .glass-navbar { padding: 0 8px; }
+  .theme-toggle-btn { padding: 6px; }
+  .glass-navbar [aria-label="RepoGenome Home"] { display: none !important; }
+  .repo-switcher .dropdown-trigger { width: calc(100vw - 218px); padding: 6px; }
+  .repo-switcher .repo-icon { display: none; }
+}
+
+.assistant-layout {
+  position: relative;
+  --text-primary: #fff;
+  --text-secondary: #f1f5f9;
+  --text-tertiary: #e2e8f0;
+  --text-muted: #cbd5e1;
+}
+.chat-messages { min-height: 0; padding: 24px 28px; }
+.chat-message { min-width: 0; max-width: 85%; gap: 12px; }
+.chat-bubble { padding: 14px 18px; overflow-wrap: anywhere; }
+.chat-bubble .chat-reference { max-width: 100%; white-space: normal; }
+.chat-reference svg { flex-shrink: 0; }
+.chat-reference span { min-width: 0; overflow-wrap: anywhere; }
+.chat-composer { padding: 16px 24px 20px; }
+.citation-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.citation-dialog.skeuo-card:hover { transform: none; }
+@media (max-width: 540px) {
+  .chat-messages { padding: 14px 10px; }
+  .chat-message { max-width: 100%; gap: 8px; }
+  .chat-bubble { padding: 12px; }
+  .chat-composer { padding: 12px 10px; }
+}
+.assistant-layout .assistant-context-toggle { display: none; }
+#assistant-context {
+  display: flex;
+  flex: 0 0 300px;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+#assistant-context > .skeuo-card { flex-shrink: 0 !important; }
+@media (max-width: 1050px) {
+  .assistant-layout .assistant-context-toggle { display: inline-flex; }
+  .assistant-layout .skeuo-header-plate { padding: 10px; flex-wrap: wrap; gap: 6px; }
+  .assistant-layout .skeuo-header-plate [aria-label="RepoGenome Home"],
+  .assistant-layout .skeuo-header-plate .skeuo-status-badge,
+  #assistant-context { display: none; }
+  #assistant-context.open {
+    display: flex;
+    position: absolute;
+    inset: 56px 0 0;
+    height: auto;
+    background: #101721;
+    padding: 10px;
+    z-index: 5;
+  }
+}
+
+.responsive-grid-12 > div,
+.settings-view form input { min-width: 0; }
+.settings-view { overflow-wrap: anywhere; }
+.settings-view form { flex-wrap: wrap; }
+.settings-view form input.glass-input { min-width: min(180px, 100%); }
+.settings-view .filter-tab { white-space: normal; max-width: 100%; }
+@media (max-width: 450px) {
+  .settings-view form input.glass-input { flex-basis: 100% !important; }
+  .prize-glass-panel .responsive-grid-12 { overflow-wrap: anywhere; }
+}
+
+.command-palette-backdrop input { min-width: 0; }
+.command-palette-backdrop .pure-glass-item { flex-shrink: 0; }
+@media (max-width: 640px), (max-height: 500px) {
+  .command-palette-backdrop .pure-glass-footer,
+  .command-palette-backdrop .pure-glass-badge { display: none !important; }
+  .command-palette-backdrop .pure-glass-header { padding: 12px !important; }
+  .connect-panel form { padding: 16px !important; }
+}

@@ -1,6 +1,7 @@
+from starlette.responses import Response
 import re
 import time
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from app.core.config import settings
@@ -78,7 +79,7 @@ def _check_memory_bucket(key: str, limit: int, window_seconds: int) -> tuple[boo
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
         if any(path == prefix or path.startswith(f"{prefix}/") for prefix in _EXEMPT_PREFIXES):
             return await call_next(request)

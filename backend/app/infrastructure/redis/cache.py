@@ -1,13 +1,5 @@
 import json
-from typing import Any, Callable
-try:
-    import msgpack
-except ImportError:  # pragma: no cover - fallback when msgpack is not installed
-    msgpack = None  # type: ignore[assignment]
-try:
-    import redis.asyncio as aioredis
-except ImportError:  # pragma: no cover - optional dependency in minimal envs
-    aioredis = None  # type: ignore[assignment]
+from typing import Any, Awaitable, Callable
 
 from app.infrastructure.redis.client import get_redis_client
 from app.core.telemetry import repo_cache_hits_total, repo_cache_misses_total
@@ -27,50 +19,27 @@ def _escape_redis_glob(value: str) -> str:
 class CacheManager:
     def __init__(self, prefix: str = 'rg'):
         self.prefix = prefix
-        # Reusable binary client — recreated automatically if the shared pool resets
-        self._bin_client: Any = None
-        self._pool: Any = None
 
     def _make_key(self, *parts: str) -> str:
         return f'{self.prefix}:' + ':'.join(parts)
 
-    def _get_bin_client(self) -> Any:
-        """Return a binary-mode Redis client reusing the current shared connection pool."""
-        client = get_redis_client()
-        if client is None or aioredis is None:
-            self._bin_client = None
-            self._pool = None
-            return None
-        pool = client.connection_pool
-        if self._bin_client is None or self._pool is not pool:
-            self._bin_client = aioredis.Redis(connection_pool=pool, decode_responses=False)
-            self._pool = pool
-        return self._bin_client
-
-    async def get(self, key: str) -> Any | None:
+    async def get(self, key: str) -> object | None:
         try:
-            bin_client = self._get_bin_client()
-            if bin_client is None:
+            client = get_redis_client()
+            if client is None:
                 return None
-            data = await bin_client.get(key)
-            if data is None:
-                return None
-            if msgpack is not None:
-                return msgpack.unpackb(data, raw=False)
-            return json.loads(data.decode("utf-8"))
+            data = await client.get(key)
+            return json.loads(data) if data is not None else None
         except Exception:
+            # An unavailable cache or an older binary entry is a cache miss.
             return None
 
-    async def set(self, key: str, value: Any, ttl: int = 300) -> None:
+    async def set(self, key: str, value: object, ttl: int = 300) -> None:
         try:
-            bin_client = self._get_bin_client()
-            if bin_client is None or ttl <= 0:
-                return
-            if msgpack is not None:
-                data = msgpack.packb(value, use_bin_type=True)
-            else:
-                data = json.dumps(value).encode("utf-8")
-            await bin_client.setex(key, ttl, data)
+            client = get_redis_client()
+            if client is not None and ttl > 0:
+                # The shared pool decodes responses as text, including cache reads.
+                await client.setex(key, ttl, json.dumps(value, ensure_ascii=False))
         except Exception:
             pass
 
@@ -102,8 +71,8 @@ class CacheManager:
             return 0
 
     async def get_or_compute(
-        self, key: str, compute_fn: Callable, ttl: int = 300
-    ) -> Any:
+        self, key: str, compute_fn: Callable[[], Awaitable[Any]], ttl: int = 300
+    ) -> object:
         prefix = key.split(':')[1] if ':' in key else 'unknown'
         value = await self.get(key)
         if value is not None:

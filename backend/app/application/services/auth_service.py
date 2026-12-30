@@ -21,7 +21,7 @@ class AuthService:
             id=uuid.uuid4(),
             email=normalized_email,
             hashed_password=hashed_password,
-            full_name=user_in.full_name.strip(),
+            full_name=(user_in.full_name or "").strip() or None,
             is_active=True
         )
         self.session.add(user)
@@ -36,7 +36,7 @@ class AuthService:
         stmt = select(User).where(User.email == normalized_email)
         result = await self.session.execute(stmt)
         user = result.scalars().first()
-        if not user or not user.hashed_password:
+        if not user or not user.is_active or not user.hashed_password:
             return None
         if not verify_password(password, user.hashed_password):
             return None

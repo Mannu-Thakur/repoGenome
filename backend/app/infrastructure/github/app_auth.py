@@ -3,7 +3,7 @@ import httpx
 try:
     from jose import jwt
 except ImportError:  # pragma: no cover
-    import jwt  # type: ignore[no-redef]
+    import jwt
 
 from app.core.config import settings
 from app.core.exceptions import GitHubAPIError
@@ -20,7 +20,8 @@ class GitHubAppAuth:
         private_key = settings.github.app_private_key
         if not private_key:
             raise GitHubAPIError(github_status=500, detail='GitHub App private key not configured')
-        return jwt.encode(payload, private_key, algorithm='RS256')
+        token: str = jwt.encode(payload, private_key, algorithm='RS256')
+        return token
 
     async def get_installation_token(self, installation_id: str) -> str:
         """Get an installation access token, cached in Redis."""
@@ -31,7 +32,7 @@ class GitHubAppAuth:
         # Check Redis cache first
         cache_key = f'gh_token:{clean_id}'
         cached = await cache.get(cache_key)
-        if cached:
+        if isinstance(cached, str) and cached:
             return cached
 
         # Generate new token via GitHub API
@@ -47,9 +48,12 @@ class GitHubAppAuth:
             )
             if resp.status_code != 201:
                 raise GitHubAPIError(github_status=resp.status_code, detail=f'Failed to get installation token: {resp.status_code}')
-            data = resp.json()
-            token = data.get('token')
-            if not token:
+            try:
+                data = resp.json()
+            except ValueError as exc:
+                raise GitHubAPIError(github_status=502, detail="Invalid installation response") from exc
+            token = data.get('token') if isinstance(data, dict) else None
+            if not isinstance(token, str) or not token:
                 raise GitHubAPIError(github_status=502, detail='GitHub installation token response missing token field')
             # Cache for 55 minutes (tokens expire at 60)
             await cache.set(cache_key, token, ttl=55 * 60)

@@ -17,7 +17,9 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
   onSeverityChange = () => {},
   selectedType = 'ALL',
   onTypeChange = () => {},
-  availableTypes = ['God Class', 'Circular Dependency', 'Layer Violation', 'High Coupling']
+  availableTypes = ['God Class', 'Circular Dependency', 'Layer Violation', 'High Coupling',
+    'High Fan Out', 'High Fan In', 'Dead Module', 'Architecture Hotspot', 'Low Test Coverage',
+    'Unstable Module', 'Bus Factor Risk', 'Excessive Complexity', 'Orphaned File', 'Duplicate Dependency']
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -131,7 +133,7 @@ export const RiskFilterBar: React.FC<RiskFilterBarProps> = ({
               position: 'absolute',
               top: 'calc(100% + 8px)',
               right: 0,
-              minWidth: 210,
+              minWidth: 210, maxHeight: 'min(320px, 50dvh)', overflowY: 'auto',
               background: '#0f172a',
               border: '1px solid rgba(255, 255, 255, 0.12)',
               borderRadius: 16,

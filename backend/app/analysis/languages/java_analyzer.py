@@ -1,17 +1,11 @@
 """Java analyzer."""
 from typing import Any
-import tree_sitter
-try:
-    import tree_sitter_java
-except ImportError:
-    tree_sitter_java = None
 
-from app.analysis.parser.base import LanguageAnalyzer
+from app.analysis.parser.base import TreeSitterAnalyzer
 from app.analysis.parser.registry import register_analyzer
 from app.analysis.symbols.models import (
     CallRelation,
     ImportRelation,
-    Location,
     ResolutionStatus,
     Symbol,
     SymbolType,
@@ -19,28 +13,8 @@ from app.analysis.symbols.models import (
 
 
 @register_analyzer("java")
-class JavaAnalyzer(LanguageAnalyzer):
-    def __init__(self) -> None:
-        if tree_sitter_java:
-            self.lang = tree_sitter.Language(tree_sitter_java.language())
-            self.parser = tree_sitter.Parser(self.lang)
-        else:
-            self.lang = None
-            self.parser = None
-
-    def parse(self, source_code: str, file_path: str) -> Any:
-        # Fixed: guard against None parser when tree-sitter-java binary is unavailable
-        if self.parser is None:
-            return None
-        return self.parser.parse(bytes(source_code, "utf8"))
-
-    def _get_location(self, node: Any) -> Location:
-        return Location(
-            start_point=node.start_point,
-            end_point=node.end_point,
-            start_byte=node.start_byte,
-            end_byte=node.end_byte,
-        )
+class JavaAnalyzer(TreeSitterAnalyzer):
+    grammar = "java"
 
     def extract_symbols(
         self, tree: Any, source_code: str, file_path: str, repo_version_id: str

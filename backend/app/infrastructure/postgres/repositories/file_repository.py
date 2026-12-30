@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
@@ -10,7 +11,7 @@ class FileRepository(BaseRepository[FileRecord]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, FileRecord)
     
-    async def bulk_upsert(self, files: list[dict]) -> int:
+    async def bulk_upsert(self, files: list[dict[str, Any]]) -> int:
         if not files:
             return 0
             

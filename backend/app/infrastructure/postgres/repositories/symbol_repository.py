@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
@@ -10,7 +11,7 @@ class SymbolRepository(BaseRepository[Symbol]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Symbol)
     
-    async def bulk_insert(self, symbols: list[dict]) -> int:
+    async def bulk_insert(self, symbols: list[dict[str, Any]]) -> int:
         if not symbols:
             return 0
             

@@ -5,6 +5,7 @@ import NodeInspector from '../components/graph/NodeInspector';
 import PathFinder from '../components/graph/PathFinder';
 import useAppStore from '../store/useAppStore';
 import useGraphStore from '../store/useGraphStore';
+import { listIndexes, isJobActive } from '../api/indexes';
 import { getGraphNodes } from '../api/graph';
 import {
   getArchitectureMetrics,
@@ -14,18 +15,20 @@ import {
   ArchitectureSmell,
   LayerCheckResponse,
 } from '../api/architecture';
-import { listRepositories } from '../api/repos';
 
 const GraphExplorerView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'system' | 'api' | 'call'>('system');
   const activeRepository = useAppStore((state) => state.activeRepository);
-  const setActiveRepository = useAppStore((state) => state.setActiveRepository);
-  const setRepositories = useAppStore((state) => state.setRepositories);
   const setActiveTabGlobal = useAppStore((state) => state.setActiveTab);
   const setSelectedImpactTarget = useAppStore((state) => state.setSelectedImpactTarget);
   const selectedGraphNodeId = useAppStore((state) => state.selectedGraphNodeId);
   const setSelectedGraphNodeId = useAppStore((state) => state.setSelectedGraphNodeId);
 
+  // Preserve the initial focus order after the global navigation request is consumed.
+  const [focusId] = useState(() => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(selectedGraphNodeId)
+    ? selectedGraphNodeId : undefined);
+  const snapshot = useRef<string>();
+  const generation = useRef(0);
   const [graphNodes, setGraphNodes] = useState<any[]>([]);
   const [graphEdges, setGraphEdges] = useState<any[]>([]);
   const [totalNodes, setTotalNodes] = useState<number>(0);
@@ -34,10 +37,19 @@ const GraphExplorerView: React.FC = () => {
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [selectedNode, setSelectedNode] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [layoutName, setLayoutName] = useState<string>('cose');
+  const [layoutChoice, setLayoutName] = useState<string | null>(null);
+  const layoutName = layoutChoice ?? (graphNodes.length > 300 ? 'grid' : 'cose');
   const [pathMessage, setPathMessage] = useState<string | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
 
+  const [selectedFilterType, setSelectedFilterType] = useState<string>('ALL');
+  const [search, setSearch] = useState('');
+  const theme = useAppStore(state => state.themeMode);
+  const [graphError, setGraphError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const activeJob = useAppStore(state => state.activeJob);
+  const job = activeJob?.repo_id === activeRepository?.id ? activeJob : null;
+  const finishedJob = job?.status.toLowerCase() === 'completed' ? job.id : null;
   const graphRef = useRef<ArchitectureGraphRef>(null);
 
   const showToast = (msg: string) => {
@@ -45,19 +57,37 @@ const GraphExplorerView: React.FC = () => {
     setTimeout(() => setActionToast(null), 2500);
   };
 
-  // Initial load repositories if none active
+
+  // A new connection may start indexing before the socket subscribes.
   useEffect(() => {
-    if (!activeRepository) {
-      listRepositories()
-        .then((repos) => {
-          if (Array.isArray(repos) && repos.length > 0) {
-            setRepositories(repos);
-            setActiveRepository(repos[0]);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [activeRepository, setActiveRepository, setRepositories]);
+    const id = activeRepository?.id;
+    if (!id) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let retries = 0;
+    const check = async () => {
+      try {
+        const [latest] = await listIndexes(id, 1);
+        if (stopped) return;
+        if (!latest) {
+          if (retries++ < 2) timer = setTimeout(check, 3000);
+          return;
+        }
+        retries = 0;
+        useAppStore.getState().setActiveJob({
+          id: latest.job_id, repo_id: id, status: latest.status,
+          progress: latest.progress, current_step: latest.current_stage || latest.status
+        });
+        if (isJobActive(latest.status)) timer = setTimeout(check, 3000);
+      } catch {
+        if (!stopped && (retries++ < 2 || isJobActive(useAppStore.getState().activeJob?.status))) {
+          timer = setTimeout(check, 5000);
+        }
+      }
+    };
+    check();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [activeRepository?.id, revision]);
 
   // Load graph nodes whenever activeRepository changes
   useEffect(() => {
@@ -67,11 +97,14 @@ const GraphExplorerView: React.FC = () => {
       return;
     }
 
+    generation.current++;
+    setLoadingMore(false);
+    setGraphError('');
     setIsLoading(true);
-    setSelectedNode(null);
-    getGraphNodes(currentRepoId, { limit: 1000, offset: 0 })
+    getGraphNodes(currentRepoId, { limit: 1000, offset: 0, focusId })
       .then((res: any) => {
         if (!isMounted || activeRepository?.id !== currentRepoId) return;
+        snapshot.current = res?.version_id;
         const nodesArr = Array.isArray(res?.nodes) ? res.nodes : [];
         const edgesArr = Array.isArray(res?.edges) ? res.edges : [];
         setGraphNodes(nodesArr);
@@ -79,13 +112,14 @@ const GraphExplorerView: React.FC = () => {
         setTotalNodes(typeof res?.total_nodes === 'number' ? res.total_nodes : nodesArr.length);
         setTotalEdges(typeof res?.total_edges === 'number' ? res.total_edges : edgesArr.length);
         setTruncated(Boolean(res?.truncated));
-        setSelectedNode(nodesArr.length > 0 ? nodesArr[0] : null);
+        setSelectedNode((prev: any) => nodesArr.find((node: any) => node.id === prev?.id) ?? null);
         try {
           useGraphStore.getState().setNodesAndEdges(nodesArr, edgesArr);
         } catch {}
       })
-      .catch(() => {
+      .catch((error) => {
         if (!isMounted || activeRepository?.id !== currentRepoId) return;
+        setGraphError(error?.message || 'Could not load the graph.');
         setGraphNodes([]);
         setGraphEdges([]);
         setTotalNodes(0);
@@ -100,12 +134,12 @@ const GraphExplorerView: React.FC = () => {
         if (isMounted && activeRepository?.id === currentRepoId) setIsLoading(false);
       });
 
-    return () => { isMounted = false; };
-  }, [activeRepository?.id]);
+    return () => { isMounted = false; generation.current++; };
+  }, [activeRepository?.id, finishedJob, revision, focusId]);
 
   // Focus node requested from another view (e.g. Risk Analysis -> View in Graph)
   useEffect(() => {
-    if (!selectedGraphNodeId || graphNodes.length === 0) return;
+    if (isLoading || !selectedGraphNodeId || graphNodes.length === 0) return;
     const match = graphNodes.find((n) => n.id === selectedGraphNodeId || n.name === selectedGraphNodeId);
     if (match) {
       setSelectedNode(match);
@@ -113,23 +147,45 @@ const GraphExplorerView: React.FC = () => {
         graphRef.current?.focusNode(match.id);
       }, 200);
       setSelectedGraphNodeId('');
+    } else if (focusId || !truncated) {
+      showToast('This symbol is unavailable in the current graph.');
+      setSelectedGraphNodeId('');
     }
-  }, [selectedGraphNodeId, graphNodes, setSelectedGraphNodeId]);
+  }, [selectedGraphNodeId, graphNodes, setSelectedGraphNodeId, focusId, truncated, isLoading]);
 
   const handleLoadMore = async () => {
     const currentRepoId = activeRepository?.id;
-    if (!currentRepoId || loadingMore || !truncated) return;
+    if (!currentRepoId || isLoading || loadingMore || !truncated) return;
+    const request = generation.current;
     setLoadingMore(true);
     try {
-      const res: any = await getGraphNodes(currentRepoId, { limit: 1000, offset: graphNodes.length });
+      const res = await getGraphNodes(currentRepoId, {
+        limit: 1000, offset: graphNodes.length, includePrevious: true,
+        versionId: snapshot.current, focusId
+      });
+      if (request !== generation.current) return;
+      if (res.version_id !== snapshot.current) {
+        setRevision(value => value + 1);
+        return;
+      }
       const nextNodes = Array.isArray(res?.nodes) ? res.nodes : [];
       const nextEdges = Array.isArray(res?.edges) ? res.edges : [];
       const nodeMap = new Map<string, any>();
       [...graphNodes, ...nextNodes].forEach((n) => nodeMap.set(n.id, n));
       const edgeMap = new Map<string, any>();
       [...graphEdges, ...nextEdges].forEach((e) => edgeMap.set(e.id, e));
+      // Rebuild both ends, including the inspector data for previously loaded nodes.
+      for (const [id, node] of nodeMap) nodeMap.set(id, { ...node, incoming: [], outgoing: [] });
       const mergedNodes = Array.from(nodeMap.values());
-      const mergedEdges = Array.from(edgeMap.values());
+      const mergedEdges = Array.from(edgeMap.values()).filter(edge => {
+        const source = nodeMap.get(edge.source);
+        const target = nodeMap.get(edge.target);
+        if (!source || !target) return false;
+        source.outgoing.push({ id: target.id, name: target.name, type: edge.type });
+        target.incoming.push({ id: source.id, name: source.name, type: edge.type });
+        return true;
+      });
+      setSelectedNode((node: any) => nodeMap.get(node?.id) ?? null);
       setGraphNodes(mergedNodes);
       setGraphEdges(mergedEdges);
       setTotalNodes(typeof res?.total_nodes === 'number' ? res.total_nodes : mergedNodes.length);
@@ -139,30 +195,23 @@ const GraphExplorerView: React.FC = () => {
         useGraphStore.getState().setNodesAndEdges(mergedNodes, mergedEdges);
       } catch {}
     } catch {
-      showToast('Failed to load additional graph nodes');
+      if (request === generation.current) showToast('Failed to load additional graph nodes');
     } finally {
-      setLoadingMore(false);
+      if (request === generation.current) setLoadingMore(false);
     }
   };
 
-  // Filter based on active tab
   useEffect(() => {
-    if (!graphRef.current) return;
-    if (activeTab === 'api') {
-      graphRef.current.filterNodes('api');
-    } else if (activeTab === 'call') {
-      graphRef.current.filterNodes('method');
-    } else {
-      graphRef.current.filterNodes('');
-    }
-  }, [activeTab]);
+    graphRef.current?.filterNodes(search, selectedFilterType);
+  }, [search, selectedFilterType, graphNodes, isLoading, theme]);
 
   const handleFindPath = (source: string, target: string) => {
+    graphRef.current?.filterNodes(search, selectedFilterType);
+    if (!source.trim() || !target.trim()) { setPathMessage(null); return; }
     if (graphRef.current) {
       const found = graphRef.current.findShortestPath(source, target);
       if (!found) {
-        setPathMessage(`No direct path found between "${source}" and "${target}"`);
-        setTimeout(() => setPathMessage(null), 4000);
+        setPathMessage(`No directed path found (check for ambiguous names) between "${source}" and "${target}"`);
       } else {
         setPathMessage(null);
       }
@@ -174,9 +223,8 @@ const GraphExplorerView: React.FC = () => {
     setActiveTabGlobal('impact-analysis');
   };
 
-  const [isPathFinderOpen, setIsPathFinderOpen] = useState<boolean>(true);
+  const [isPathFinderOpen, setIsPathFinderOpen] = useState<boolean>(false);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
-  const [selectedFilterType, setSelectedFilterType] = useState<string>('ALL');
   const [isArchPanelOpen, setIsArchPanelOpen] = useState<boolean>(false);
   const [archMetrics, setArchMetrics] = useState<ArchitectureMetrics | null>(null);
   const [archSmells, setArchSmells] = useState<ArchitectureSmell[]>([]);
@@ -218,17 +266,6 @@ const GraphExplorerView: React.FC = () => {
     return () => { isMounted = false; };
   }, [activeRepository?.id, isArchPanelOpen]);
 
-  const handleFilterTypeChange = (type: string) => {
-    setSelectedFilterType(type);
-    if (graphRef.current) {
-      if (type === 'ALL') {
-        graphRef.current.filterNodes('');
-      } else {
-        graphRef.current.filterNodes(type);
-      }
-    }
-  };
-
   useEffect(() => {
     const timer = setTimeout(() => {
       if (graphRef.current) {
@@ -239,6 +276,8 @@ const GraphExplorerView: React.FC = () => {
   }, [isFullScreen]);
 
   const handleResetLayout = () => {
+    setActiveTab('system');
+    setSearch('');
     setSelectedFilterType('ALL');
     setPathMessage(null);
     if (graphRef.current) {
@@ -275,7 +314,7 @@ const GraphExplorerView: React.FC = () => {
   return (
     <div className="animate-fade-in" style={containerStyle}>
       {/* Top Controls Bar */}
-      <div style={{
+      <div className="graph-toolbar" style={{
         background: 'var(--bg-base)',
         backdropFilter: 'blur(20px)',
         borderBottom: '1px solid var(--glass-border)',
@@ -295,7 +334,10 @@ const GraphExplorerView: React.FC = () => {
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => {
+                setActiveTab(tab.id as any);
+                setSelectedFilterType(tab.id === 'api' ? 'api' : tab.id === 'call' ? 'function' : 'ALL');
+              }}
               className={`filter-tab ${activeTab === tab.id ? 'active' : ''}`}
             >
               {tab.label}
@@ -328,7 +370,8 @@ const GraphExplorerView: React.FC = () => {
             }}
             selectedFilterType={selectedFilterType}
             onFilterTypeChange={(t) => {
-              handleFilterTypeChange(t);
+              setSelectedFilterType(t);
+              setActiveTab(t === 'api' ? 'api' : t === 'function' ? 'call' : 'system');
               showToast(`Filtered by ${t}`);
             }}
             onReset={() => {
@@ -351,7 +394,8 @@ const GraphExplorerView: React.FC = () => {
               graphRef.current?.fit();
               showToast('Centered & Fitted Canvas');
             }}
-            onSearch={(term) => graphRef.current?.filterNodes(term)}
+            search={search}
+            onSearch={setSearch}
           />
         </div>
       </div>
@@ -542,6 +586,15 @@ const GraphExplorerView: React.FC = () => {
             <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: 12 }}>
               <div className="pulse-dot" style={{ width: 14, height: 14 }} />
               <span style={{ fontSize: 14, fontWeight: 500 }}>Loading AST Architecture Graph...</span>
+            </div>
+          ) : graphNodes.length === 0 ? (
+            <div className="graph-empty" role="status">
+              <p>{graphError || (!activeRepository ? 'Select or connect a repository to explore its graph.'
+                : isJobActive(job?.status) ? `Indexing repository (${job?.progress ?? 0}%)`
+                : job?.status.toLowerCase() === 'failed' ? 'Indexing failed. Open indexing history for details.'
+                : 'No indexed symbols found.')}</p>
+              {activeRepository && <button className="neo-btn" onClick={() => setRevision(r => r + 1)}>Refresh</button>}
+              <button className="neo-btn" onClick={() => setActiveTabGlobal('repositories')}>Repositories</button>
             </div>
           ) : (
             <ArchitectureGraph

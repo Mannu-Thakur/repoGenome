@@ -11,7 +11,7 @@ class FetchStage(BasePipelineStage):
         repo_id = context.data.get("repository_id")
         session = context.data.get("db_session")
         if session is not None and (repo_id or context.job_id):
-            from app.domain.models import IndexJob, Repository, RepositorySource
+            from app.domain.models import IndexJob, Repository, RepositoryBranch, RepositorySource
 
             if not repo_id:
                 try:
@@ -37,6 +37,13 @@ class FetchStage(BasePipelineStage):
                     )
                 ).scalars().first()
                 if src:
+                    if not context.data.get("branch") and not metadata.get("branch"):
+                        metadata["branch"] = await session.scalar(
+                            select(RepositoryBranch.name).where(
+                                RepositoryBranch.source_id == src.id,
+                                RepositoryBranch.is_default.is_(True),
+                            )
+                        )
                     metadata["source_url"] = src.source_url
                     metadata["source_type"] = src.source_type.value if hasattr(src.source_type, "value") else str(src.source_type)
 

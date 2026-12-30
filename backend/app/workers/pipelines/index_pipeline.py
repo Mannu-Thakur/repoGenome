@@ -2,7 +2,7 @@ import os
 from typing import Any, Optional
 import structlog
 from app.infrastructure.git.clone_manager import clone_manager
-from app.workers.pipelines.state_machine import JobStateMachine
+from app.workers.pipelines.state_machine import JobStateMachine, stage_status
 from app.workers.pipelines.stages.base_stage import PipelineContext
 from app.workers.pipelines.stages.fetch import FetchStage
 from app.workers.pipelines.stages.clone import CloneStage
@@ -25,7 +25,7 @@ logger = structlog.get_logger(__name__)
 
 
 class IndexPipeline:
-    def __init__(self):
+    def __init__(self) -> None:
         self.state_machine = JobStateMachine()
         self.stages = [
             FetchStage(),
@@ -59,7 +59,7 @@ class IndexPipeline:
             status = (
                 await db_session.execute(select(IndexJob.status).where(IndexJob.id == job_uuid))
             ).scalar_one_or_none()
-            return status == JobStatus.CANCELLED
+            return bool(status == JobStatus.CANCELLED)
         except Exception:
             return False
 
@@ -86,7 +86,7 @@ class IndexPipeline:
 
         await self.state_machine.transition(
             job_id,
-            "IN_PROGRESS",
+            "CLONING",
             progress=0,
             message="Pipeline started",
             db_session=db_session,
@@ -119,10 +119,10 @@ class IndexPipeline:
                     context.data["cancelled"] = True
                     logger.bind(job_id=job_id, stage=stage.name).info("Stopping IndexPipeline: job cancelled")
                     return context
-                progress = int(((i + 1) / total_stages) * 100)
+                progress = int(i * 100 / total_stages)
                 await self.state_machine.transition(
                     job_id,
-                    "IN_PROGRESS",
+                    stage_status(stage.name),
                     progress=progress,
                     message=f"Executing {stage.name}",
                     db_session=db_session,
@@ -131,6 +131,8 @@ class IndexPipeline:
 
                 result = await stage.execute(context)
                 if not result.success:
+                    if db_session is not None:
+                        await db_session.rollback()
                     logger.bind(job_id=job_id, stage=stage.name).error(
                         f"Stage failed: {result.message}",
                         exc_info=result.error,

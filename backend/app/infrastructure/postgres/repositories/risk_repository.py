@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 from sqlalchemy import select, func, delete
 from sqlalchemy.dialects.postgresql import insert
@@ -10,7 +11,7 @@ class RiskRepository(BaseRepository[RiskFinding]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, RiskFinding)
     
-    async def bulk_upsert(self, findings: list[dict]) -> int:
+    async def bulk_upsert(self, findings: list[dict[str, Any]]) -> int:
         if not findings:
             return 0
 
@@ -43,10 +44,20 @@ class RiskRepository(BaseRepository[RiskFinding]):
         if finding_type:
             query = query.where(RiskFinding.finding_type == finding_type)
             
-        query = query.limit(limit).offset(offset)
+        query = query.order_by(
+            RiskFinding.score.desc().nulls_last(), RiskFinding.id.asc()
+        ).limit(limit).offset(offset)
         result = await self.session.execute(query)
         return list(result.scalars().all())
     
+    async def count_by_type(self, version_id: UUID) -> dict[str, int]:
+        result = await self.session.execute(
+            select(RiskFinding.finding_type, func.count(RiskFinding.id))
+            .where(RiskFinding.repository_version_id == version_id)
+            .group_by(RiskFinding.finding_type)
+        )
+        return {kind.value: count for kind, count in result}
+
     async def get_summary(self, version_id: UUID) -> dict[str, int]:
         result = await self.session.execute(
             select(RiskFinding.severity, func.count(RiskFinding.id))

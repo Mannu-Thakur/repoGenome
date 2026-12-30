@@ -5,7 +5,7 @@ class HuggingFaceEmbeddingProvider:
     def __init__(self, model_name: str = 'sentence-transformers/all-MiniLM-L6-v2', batch_size: int = 32):
         from sentence_transformers import SentenceTransformer
         self._model = SentenceTransformer(model_name)
-        self._dimension = self._model.get_sentence_embedding_dimension()
+        self._dimension = int(self._model.get_sentence_embedding_dimension())
         self._model_name = model_name
         self._batch_size = max(1, int(batch_size))
 
@@ -16,7 +16,7 @@ class HuggingFaceEmbeddingProvider:
 
     async def embed(self, text: str) -> list[float]:
         embeddings = await asyncio.to_thread(self._model.encode, [text])
-        return embeddings[0].tolist()
+        return [float(value) for value in embeddings[0].tolist()]
 
     async def embed_batch(self, texts: list[str]) -> list[list[float]]:
         if not texts:

@@ -1,5 +1,5 @@
 import time
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 from app.core.logging import get_logger, request_id_var
@@ -8,7 +8,7 @@ from app.core.telemetry import http_requests_total, http_request_duration_second
 logger = get_logger(__name__)
 
 class LoggingMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         start_time = time.time()
         
         response = None

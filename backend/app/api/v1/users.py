@@ -18,7 +18,7 @@ class APIKeyResponse(BaseModel):
     raw_key: str
 
 @router.get("/me")
-async def get_my_profile(current_user: User = Depends(get_current_active_user)):
+async def get_my_profile(current_user: User = Depends(get_current_active_user)) -> dict[str, str | None]:
     return {
         "id": str(current_user.id),
         "email": current_user.email,
@@ -30,7 +30,7 @@ async def update_my_profile(
     profile_update: UserUpdate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> dict[str, str | None]:
     if profile_update.full_name is not None:
         clean_name = profile_update.full_name.strip()
         if not clean_name:
@@ -48,7 +48,7 @@ async def update_my_profile(
 async def create_api_key(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> dict[str, str]:
     raw_key, hashed_key = generate_api_key()
     key_id = uuid.uuid4()
     api_key_obj = ApiKey(
@@ -65,7 +65,7 @@ async def create_api_key(
 async def list_api_keys(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> list[dict[str, str | None]]:
     stmt = select(ApiKey).where(ApiKey.user_id == current_user.id).order_by(ApiKey.created_at.desc())
     result = await db.execute(stmt)
     keys = result.scalars().all()
@@ -83,7 +83,7 @@ async def revoke_api_key(
     key_id: str,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> dict[str, str]:
     try:
         k_uuid = uuid.UUID(key_id)
     except ValueError:

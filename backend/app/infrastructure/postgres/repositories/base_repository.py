@@ -2,9 +2,9 @@ from typing import Generic, TypeVar, Type, Any
 from uuid import UUID
 from sqlalchemy import select, update, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.infrastructure.postgres.base import Base
+from app.infrastructure.postgres.base import UUIDMixin
 
-T = TypeVar('T', bound=Base)
+T = TypeVar('T', bound=UUIDMixin)
 
 class BaseRepository(Generic[T]):
     def __init__(self, session: AsyncSession, model: Type[T]):

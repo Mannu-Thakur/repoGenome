@@ -12,6 +12,9 @@ env/
 # Database & Storage
 *.sqlite
 *.db
+*.db-journal
+*.db-shm
+*.db-wal
 repogenome.db
 test_clone/
 /secrets/

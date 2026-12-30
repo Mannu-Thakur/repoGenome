@@ -146,6 +146,17 @@ def test_github_client_segment_validation_params_and_archive():
         assert captured["url"].endswith("/repos/org/repo/commits")
         assert captured["params"] == {"sha": "main&per_page=1", "per_page": 100, "since": "2026-01-01"}
 
+        client._client.request = AsyncMock(side_effect=[
+            SimpleNamespace(status_code=200, headers={"Link": '<next>; rel="next"'}, json=lambda: [{"id": 1}]),
+            SimpleNamespace(status_code=200, headers={}, json=lambda: [{"id": 2}]),
+        ])
+        assert asyncio.run(client.list_branches("org", "repo")) == [{"id": 1}, {"id": 2}]
+        assert client._client.request.call_args.kwargs["params"]["page"] == 2
+        client._client.request = AsyncMock(return_value=SimpleNamespace(
+            status_code=200, headers={}, json=lambda: {"message": "Unexpected response"},
+        ))
+        with pytest.raises(GitHubAPIError, match="results list"):
+            asyncio.run(client.list_branches("org", "repo"))
         client._client.get = AsyncMock(return_value=SimpleNamespace(status_code=302, headers={}))
         with pytest.raises(GitHubAPIError, match="Failed to get archive link"):
             asyncio.run(client.get_archive_link("org", "repo", "main"))
@@ -368,3 +379,29 @@ def test_chunker_embeddings_and_normalize_stage(tmp_path: Path):
     emb_res = asyncio.run(EmbeddingStage().execute(emb_ctx))
     assert emb_res.success is True
     fake_session.execute.assert_not_awaited()
+
+
+async def test_incomplete_embedding_batch_does_not_shift_chunk_labels() -> None:
+    provider = OpenAIEmbeddingProvider.__new__(OpenAIEmbeddingProvider)
+    provider._model = "test"
+    provider._batch_size = 2
+    provider._client = MagicMock()
+    provider._client.embeddings.create = AsyncMock(return_value=SimpleNamespace(
+        data=[SimpleNamespace(index=1, embedding=[0.1, 0.2])]
+    ))
+    with pytest.raises(RuntimeError, match="incomplete"):
+        await provider.embed_batch(["first", "second"])
+
+
+async def test_cache_round_trip_with_text_decoding_pool() -> None:
+    client = AsyncMock()
+    manager = CacheManager()
+    data = {"text": "café", "tags": ["work"], "active": True}
+    with patch("app.infrastructure.redis.cache.get_redis_client", return_value=client):
+        await manager.set("test", data)
+        raw = client.setex.await_args.args[2]
+        assert isinstance(raw, str)
+        client.get.return_value = raw
+        assert await manager.get("test") == data
+        client.get.return_value = raw.encode()
+        assert await manager.get("test") == data

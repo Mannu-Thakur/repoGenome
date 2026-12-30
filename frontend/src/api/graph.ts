@@ -5,6 +5,7 @@ export const getGraphSummary = (repoId: string) =>
   apiFetch<GraphSummary>(`/repositories/${repoId}/graph/summary`);
 
 export interface GraphNodesResponse {
+  version_id?: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
   total_nodes?: number;
@@ -12,10 +13,13 @@ export interface GraphNodesResponse {
   truncated?: boolean;
 }
 
-export const getGraphNodes = (repoId: string, filters?: { limit?: number; offset?: number }) => {
+export const getGraphNodes = (repoId: string, filters?: { limit?: number; offset?: number; includePrevious?: boolean; versionId?: string; focusId?: string }) => {
   const params = new URLSearchParams();
   if (typeof filters?.limit === 'number') params.set('limit', String(filters.limit));
   if (typeof filters?.offset === 'number') params.set('offset', String(filters.offset));
+  if (filters?.includePrevious) params.set('include_previous', 'true');
+  if (filters?.versionId) params.set('version_id', filters.versionId);
+  if (filters?.focusId) params.set('focus_id', filters.focusId);
   const qs = params.toString();
   return apiFetch<GraphNodesResponse>(`/repositories/${repoId}/graph/nodes${qs ? `?${qs}` : ''}`);
 };

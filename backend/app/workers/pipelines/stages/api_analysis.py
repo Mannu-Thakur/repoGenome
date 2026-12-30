@@ -1,3 +1,4 @@
+from app.analysis.parser.language_detector import LanguageDetector
 from app.analysis.api_analysis.detector import FrameworkDetector
 from app.analysis.api_analysis.extractors.fastapi_extractor import FastAPIExtractor
 from app.analysis.api_analysis.extractors.express_extractor import ExpressExtractor
@@ -20,11 +21,12 @@ class ApiAnalysisStage(BasePipelineStage):
         endpoints = []
 
         for rel_path, source_code in file_sources.items():
-            if rel_path.endswith(".py"):
+            language = LanguageDetector.detect(rel_path).language
+            if language == "python":
                 endpoints.extend(fastapi_ext.extract_from_source(source_code, rel_path))
-            elif rel_path.endswith((".ts", ".tsx", ".js", ".jsx")):
+            elif language in ("javascript", "typescript"):
                 endpoints.extend(express_ext.extract_from_source(source_code, rel_path))
-            elif rel_path.endswith(".java"):
+            elif language == "java":
                 endpoints.extend(spring_ext.extract_from_source(source_code, rel_path))
 
         context.data["frameworks"] = frameworks

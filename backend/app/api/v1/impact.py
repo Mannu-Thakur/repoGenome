@@ -28,6 +28,6 @@ async def analyze_impact(
     service: ImpactService = Depends(get_impact_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.calculate_impact(repository_id, changes.model_dump())

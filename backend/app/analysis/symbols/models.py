@@ -52,6 +52,7 @@ class ImportRelation:
     location: Location
     alias: Optional[str] = None
     resolution_status: ResolutionStatus = ResolutionStatus.UNRESOLVED
+    aliases: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -80,3 +81,4 @@ class ParsedFile:
     imports: list[ImportRelation]
     calls: list[CallRelation]
     types: list[TypeRelation] = field(default_factory=list)
+    parsed_successfully: bool = False

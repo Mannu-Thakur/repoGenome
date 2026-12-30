@@ -16,8 +16,21 @@ export interface NodeData {
   name: string;
   type: string;
   filePath?: string;
+  isApiHandler?: boolean;
+  isDatabaseEntity?: boolean;
   incoming?: any[];
   outgoing?: any[];
+}
+
+export function matchesNode(node: NodeData, kind: string, query: string): boolean {
+  const type = node.type.toLowerCase();
+  const matchesKind = kind === 'ALL' || type === kind ||
+    (kind === 'function' && type === 'method') ||
+    (kind === 'api' && node.isApiHandler) ||
+    (kind === 'database' && node.isDatabaseEntity);
+  return Boolean(matchesKind && [node.name, type, node.filePath].some(
+    field => field?.toLowerCase().includes(query)
+  ));
 }
 
 export interface EdgeData {
@@ -33,7 +46,7 @@ export interface ArchitectureGraphRef {
   fit: () => void;
   resize: () => void;
   setLayout: (layoutName: string) => void;
-  filterNodes: (searchTerm: string) => void;
+  filterNodes: (searchTerm: string, kind?: string) => void;
   findShortestPath: (sourceNameOrId: string, targetNameOrId: string) => boolean;
   focusNode: (nodeIdOrName: string) => boolean;
 }
@@ -53,6 +66,12 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
 }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
+  const layoutRef = useRef<cytoscape.Layouts | null>(null);
+  const applyLayout = (cy: cytoscape.Core, layout: string) => {
+    layoutRef.current?.stop();
+    layoutRef.current = cy.layout({ name: layout === 'fcose' ? 'cose' : layout, animate: cy.nodes().length <= 300, numIter: 250, padding: 40 } as any);
+    layoutRef.current.run();
+  };
   const themeMode = useAppStore((state) => state.themeMode);
 
   useImperativeHandle(ref, () => ({
@@ -73,7 +92,7 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
         const currentZoom = cyRef.current.zoom();
         cyRef.current.animate({
           zoom: {
-            level: Math.max(currentZoom * 0.72, 0.15),
+            level: Math.max(currentZoom * 0.72, 0.01),
             renderedPosition: { x: cyRef.current.width() / 2, y: cyRef.current.height() / 2 }
           },
           duration: 200
@@ -82,7 +101,6 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
     },
     fit: () => {
       if (cyRef.current) {
-        cyRef.current.elements().style('opacity', 1);
         cyRef.current.fit(cyRef.current.elements(), 40);
         cyRef.current.center();
       }
@@ -95,34 +113,23 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
     },
     setLayout: (newLayout: string) => {
       if (cyRef.current) {
-        const name = newLayout === 'fcose' ? 'cose' : newLayout;
-        cyRef.current.layout({ name, animate: true, animationDuration: 400 } as any).run();
+        applyLayout(cyRef.current, newLayout);
       }
     },
-    filterNodes: (term: string) => {
-      if (!cyRef.current) return;
+    filterNodes: (term: string, kind = 'ALL') => {
       const cy = cyRef.current;
-      if (!term || term.trim() === '') {
-        cy.elements().style('opacity', 1);
-        return;
-      }
-      const lower = term.toLowerCase().trim();
-      requestAnimationFrame(() => {
-        if (!cyRef.current) return;
-        cyRef.current.batch(() => {
-          cyRef.current!.nodes().each((node) => {
-            const name = (node.data('name') || '').toLowerCase();
-            const type = (node.data('type') || '').toLowerCase();
-            const isMatch = name.includes(lower) || 
-              type.includes(lower) || 
-              (lower === 'method' && (type.includes('function') || type.includes('method') || type.includes('call')));
-            if (isMatch) {
-              node.style('opacity', 1);
-              node.connectedEdges().style('opacity', 0.9);
-            } else {
-              node.style('opacity', 0.12);
-            }
-          });
+      if (!cy) return;
+      const query = term.trim().toLowerCase();
+      cy.batch(() => {
+        cy.nodes().removeStyle('opacity border-width border-color');
+        cy.edges().removeStyle('opacity line-color target-arrow-color width');
+        if (!query && kind === 'ALL') return;
+        cy.elements().style('opacity', 0.12);
+        cy.nodes().each(node => {
+          if (matchesNode(node.data(), kind, query)) {
+            node.style('opacity', 1);
+            node.connectedEdges().style('opacity', 0.9);
+          }
         });
       });
     },
@@ -133,13 +140,18 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
       const srcLower = sourceNameOrId.toLowerCase().trim();
       const tgtLower = targetNameOrId.toLowerCase().trim();
       
-      const sourceNode = cy.nodes().filter(n => 
-        n.id().toLowerCase() === srcLower || (n.data('name') || '').toLowerCase().includes(srcLower)
-      ).first();
-      
-      const targetNode = cy.nodes().filter(n => 
-        n.id().toLowerCase() === tgtLower || (n.data('name') || '').toLowerCase().includes(tgtLower)
-      ).first();
+      if (!srcLower || !tgtLower) return false;
+      const resolve = (key: string) => {
+        const byId = cy.nodes().filter(n => n.id().toLowerCase() === key);
+        if (byId.length) return byId;
+        const exact = cy.nodes().filter(n => String(n.data('name') || '').toLowerCase() === key);
+        return exact.length ? exact : cy.nodes().filter(n => String(n.data('name') || '').toLowerCase().includes(key));
+      };
+      const sourceMatches = resolve(srcLower);
+      const targetMatches = resolve(tgtLower);
+      if (sourceMatches.length !== 1 || targetMatches.length !== 1) return false;
+      const sourceNode = sourceMatches.first();
+      const targetNode = targetMatches.first();
 
       if (!sourceNode || sourceNode.length === 0 || !targetNode || targetNode.length === 0) {
         return false;
@@ -147,9 +159,10 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
 
       const dijkstra = cy.elements().dijkstra({
         root: sourceNode as any,
-        directed: false
+        directed: true
       });
       
+      if (!Number.isFinite(dijkstra.distanceTo(targetNode as any))) return false;
       const path = dijkstra.pathTo(targetNode as any);
 
       cy.batch(() => {
@@ -279,6 +292,7 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
             'curve-style': 'bezier',
             'label': 'data(type)',
             'font-size': '9px',
+            'min-zoomed-font-size': 6,
             'font-family': 'JetBrains Mono, monospace',
             'text-rotation': 'autorotate',
             'text-margin-y': -7,
@@ -293,12 +307,8 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
           }
         }
       ],
-      layout: {
-        name: layoutName === 'fcose' ? 'cose' : layoutName,
-        padding: 40,
-        animate: true,
-        animationDuration: 400
-      } as any
+      minZoom: 0.01,
+      layout: { name: 'preset' }
     });
 
     cy.on('tap', 'node', (evt) => {
@@ -320,6 +330,8 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      layoutRef.current?.stop();
+      layoutRef.current = null;
       if (cyRef.current) {
         try {
           cyRef.current.destroy();
@@ -331,17 +343,9 @@ export const ArchitectureGraph = forwardRef<ArchitectureGraphRef, ArchitectureGr
     };
   }, [nodes, edges, themeMode]);
 
-  const isInitialMount = useRef(true);
   useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
-    }
-    if (cyRef.current) {
-      const name = layoutName === 'fcose' ? 'cose' : layoutName;
-      cyRef.current.layout({ name, animate: true } as any).run();
-    }
-  }, [layoutName]);
+    if (cyRef.current) applyLayout(cyRef.current, layoutName);
+  }, [layoutName, nodes, edges, themeMode]);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%', background: 'transparent' }} />;
 });

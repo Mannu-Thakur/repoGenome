@@ -17,7 +17,7 @@ class GitHubOAuth:
         }
         return self.AUTHORIZE_URL + '?' + urllib.parse.urlencode(params)
 
-    async def exchange_code(self, code: str) -> dict:
+    async def exchange_code(self, code: str) -> dict[str, object]:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
                 self.TOKEN_URL,
@@ -37,6 +37,8 @@ class GitHubOAuth:
                 data = resp.json()
             except ValueError as err:
                 raise GitHubAPIError(github_status=502, detail='OAuth exchange returned invalid JSON') from err
+            if not isinstance(data, dict):
+                raise GitHubAPIError(github_status=502, detail='OAuth exchange returned an invalid response')
             if 'error' in data:
                 raise GitHubAPIError(github_status=400, detail=f'OAuth exchange failed: {data.get("error_description", data["error"])}')
             return data

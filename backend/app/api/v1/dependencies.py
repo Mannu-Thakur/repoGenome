@@ -17,7 +17,7 @@ async def get_dependencies(
     service: DependencyService = Depends(get_dep_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> list[dict[str, object]]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.get_dependencies(repository_id)
 
@@ -27,6 +27,6 @@ async def get_cycles(
     service: DependencyService = Depends(get_dep_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> list[dict[str, object]]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.get_cycles(repository_id)

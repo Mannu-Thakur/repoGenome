@@ -5,7 +5,7 @@ from typing import Dict, Any, List, Optional
 import structlog
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.domain.models import Repository, RepositoryVersion, Symbol, Dependency, FileRecord
+from app.domain.models import ApiEndpoint, Repository, RepositoryVersion, Symbol, Dependency, FileRecord
 
 logger = structlog.get_logger(__name__)
 
@@ -77,17 +77,33 @@ class ImpactService:
             version_id = (await self.session.execute(version_stmt)).scalars().first()
 
             if version_id:
+                # Resolve an explicit HTTP method and path to its indexed handler.
+                route = re.fullmatch(r"([a-zA-Z]+)\s+(/\S*)", target_name)
+                if route:
+                    method, path = route.groups()
+                    handlers = (
+                        select(Symbol)
+                        .join(ApiEndpoint, ApiEndpoint.handler_symbol_id == Symbol.id)
+                        .where(
+                            Symbol.repository_version_id == version_id,
+                            ApiEndpoint.repository_version_id == version_id,
+                            ApiEndpoint.method.ilike(method),
+                            ApiEndpoint.path == path,
+                        )
+                    )
+                    seed_symbols = list((await self.session.scalars(handlers)).unique().all())
+
                 try:
                     target_uuid = uuid.UUID(target_name)
                     sym_stmt = select(Symbol).where(
                         Symbol.repository_version_id == version_id,
                         Symbol.id == target_uuid,
                     )
-                    seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
+                    seed_symbols = list((await self.session.execute(sym_stmt)).scalars().all())
                 except (ValueError, AttributeError):
                     pass
 
-                if not seed_symbols:
+                if not seed_symbols and not route:
                     sym_stmt = select(Symbol).where(
                         Symbol.repository_version_id == version_id,
                         or_(
@@ -95,9 +111,9 @@ class ImpactService:
                             Symbol.name == target_name,
                         ),
                     )
-                    seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
+                    seed_symbols = list((await self.session.execute(sym_stmt)).scalars().all())
 
-                if not seed_symbols:
+                if not seed_symbols and not route:
                     escaped_target = _escape_like(target_name)
                     sym_stmt = select(Symbol).where(
                         Symbol.repository_version_id == version_id,
@@ -106,9 +122,9 @@ class ImpactService:
                             Symbol.name.ilike(f"%{escaped_target}%", escape="\\"),
                         ),
                     )
-                    seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
+                    seed_symbols = list((await self.session.execute(sym_stmt)).scalars().all())
 
-                if not seed_symbols:
+                if not seed_symbols and not route:
                     # Support clicking file paths (e.g., from RiskAnalysisView or ApiMatrixView)
                     normalized_target = target_name.replace("\\", "/")
                     escaped_path = _escape_like(normalized_target)
@@ -116,13 +132,13 @@ class ImpactService:
                         FileRecord.repository_version_id == version_id,
                         FileRecord.path.ilike(f"%{escaped_path}%", escape="\\"),
                     )
-                    matched_file_ids = list((await self.session.execute(file_match_stmt.limit(10))).scalars().all())
+                    matched_file_ids = list((await self.session.execute(file_match_stmt)).scalars().all())
                     if matched_file_ids:
                         sym_stmt = select(Symbol).where(
                             Symbol.repository_version_id == version_id,
                             Symbol.file_id.in_(matched_file_ids),
                         )
-                        seed_symbols = list((await self.session.execute(sym_stmt.limit(10))).scalars().all())
+                        seed_symbols = list((await self.session.execute(sym_stmt)).scalars().all())
 
                 if seed_symbols:
                     # Load repository version symbols, edges, and file paths for true BFS traversal
@@ -176,7 +192,7 @@ class ImpactService:
                     queue.append((sym.id, 0))
 
             max_nodes = 50
-            while queue and len(visited_depth) < max_nodes:
+            while queue:
                 current_id, hop = queue.popleft()
                 if hop >= depth:
                     continue
@@ -184,20 +200,14 @@ class ImpactService:
                     if neighbor_id not in visited_depth:
                         visited_depth[neighbor_id] = hop + 1
                         queue.append((neighbor_id, hop + 1))
-                        if len(visited_depth) >= max_nodes:
-                            break
 
-            ordered = sorted(visited_depth.items(), key=lambda kv: (kv[1], all_symbols_by_id[kv[0]].name.lower()))
-            affected_names = set()
-            for sym_id, hop in ordered:
-                sym = all_symbols_by_id.get(sym_id)
-                if not sym:
-                    continue
+            ordered = sorted(visited_depth.items(), key=lambda kv: (kv[1], all_symbols_by_id[kv[0]].name.lower(), kv[0]))
+            for sym_id, hop in ordered[:max_nodes]:
+                sym = all_symbols_by_id[sym_id]
                 st_val = sym.symbol_type.value if hasattr(sym.symbol_type, "value") else str(sym.symbol_type)
                 real_path = files_map.get(sym.file_id, "") if sym.file_id else ""
                 st_type = _classify_component_type(st_val, real_path)
                 confidence = "high" if hop <= 1 else ("medium" if hop == 2 else "low")
-                affected_names.add(sym.name.lower())
 
                 affected_components.append(
                     {
@@ -212,7 +222,7 @@ class ImpactService:
                 )
 
             # Match real indexed test files referencing affected symbols (whole token / Test|Spec suffix)
-            test_files = [p for p in files_map.values() if _is_test_file(p)]
+            test_files = sorted(p for p in files_map.values() if _is_test_file(p))
             seen_tests = set()
             for comp in affected_components:
                 comp_key = comp["name"].lower()
@@ -229,11 +239,11 @@ class ImpactService:
                         seen_tests.add(tf)
                         affected_tests.append(
                             {
-                                "id": f"t_{comp['id']}",
+                                "id": f"test:{tf}",
                                 "testName": tf.rsplit("/", 1)[-1],
                                 "testPath": tf,
                                 "confidence": "high" if comp["depth"] <= 1 else "medium",
-                                "reason": f"references impacted symbol '{comp['name']}'",
+                                "reason": f"filename matches impacted symbol '{comp['name']}'",
                             }
                         )
                         if len(affected_tests) >= 12:
@@ -255,7 +265,7 @@ class ImpactService:
                 "summary": f"No matching symbol or downstream dependencies found for '{target_name}' in repository graph.",
             }
 
-        raw_score = min(95, max(10, len(affected_components) * 12 + depth * 4))
+        raw_score = min(95, max(10, len(ordered) * 12 + depth * 4))
         score_val = round(raw_score / 100, 2)
 
         if raw_score >= 80:
@@ -268,10 +278,12 @@ class ImpactService:
             risk_level = "LOW"
 
         summary_msg = (
-            f"Modifying '{target_name}' impacts {len(affected_components)} component(s) "
+            f"Modifying '{target_name}' reaches {len(ordered)} component(s) "
             f"within {depth} hop(s) and matches {len(affected_tests)} indexed test file(s)."
         )
 
+        if len(ordered) > max_nodes:
+            summary_msg += f" Showing the first {max_nodes} components and their matching tests."
         return {
             "repository_id": str(repository_id),
             "target": target_name,
@@ -280,7 +292,8 @@ class ImpactService:
             "risk_level": risk_level,
             "affected_components": affected_components,
             "affected_tests": affected_tests,
-            "affected_symbols_count": len(affected_components),
+            "affected_symbols_count": len(ordered),
+            "truncated": len(ordered) > max_nodes,
             "found_target": True,
             "summary": summary_msg,
         }

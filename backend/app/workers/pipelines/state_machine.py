@@ -23,6 +23,20 @@ _STATUS_MAP = {
 }
 
 
+def stage_status(name: str) -> str:
+    if name in {"FetchStage", "CloneStage"}:
+        return "CLONING"
+    if name in {"NormalizeStage", "LanguageDetectStage", "ParseStage", "SymbolExtractionStage"}:
+        return "PARSING"
+    if name == "GraphBuildStage":
+        return "BUILDING_GRAPH"
+    if name == "RiskAnalysisStage":
+        return "ANALYZING_RISKS"
+    if name in {"EmbeddingStage", "FinalizationStage"}:
+        return "BUILDING_INDEX"
+    return "ANALYZING"
+
+
 class JobStateMachine:
     VALID_TRANSITIONS = {
         "PENDING": ["IN_PROGRESS", "CLONING", "PARSING", "FAILED", "CANCELLED"],
@@ -51,6 +65,7 @@ class JobStateMachine:
         edges_created: int = 0,
         db_session: Optional[Any] = None,
         repository_id: Optional[str] = None,
+        version_id: Optional[str] = None,
     ) -> None:
         logger.bind(job_id=job_id).info(
             "Transitioning job state",
@@ -68,18 +83,21 @@ class JobStateMachine:
         except (ValueError, TypeError):
             job_uuid = None
 
-        async def _apply_update(session: Any) -> None:
+        async def _apply_update(session: Any, job_uuid: uuid.UUID) -> bool:
             nonlocal resolved_repo_id, resolved_org_id
-            from sqlalchemy import select
-            from app.domain.models import Project, Repository
+            from sqlalchemy import select, update
+            from app.domain.models import Project, Repository, RepositoryVersion
             from app.infrastructure.postgres.repositories.index_job_repository import IndexJobRepository
 
             mapped_status = _STATUS_MAP.get(str(new_status).upper(), JobStatus.PARSING)
             job_repo = IndexJobRepository(session)
             job = await job_repo.get_by_id(job_uuid)
             if job is not None:
-                if job.status == JobStatus.CANCELLED and mapped_status != JobStatus.QUEUED:
-                    return
+                await session.refresh(job, with_for_update=True)
+                terminal = {JobStatus.CANCELLED, JobStatus.FAILED, JobStatus.COMPLETED}
+                if job.status in terminal and job.status != mapped_status and mapped_status != JobStatus.QUEUED:
+                    await session.rollback()
+                    return False
                 if not resolved_repo_id and getattr(job, "repository_id", None):
                     resolved_repo_id = str(job.repository_id)
                 if resolved_repo_id:
@@ -97,12 +115,23 @@ class JobStateMachine:
                     except (ValueError, TypeError):
                         pass
                 if mapped_status == JobStatus.COMPLETED:
+                    job.files_total = max(job.files_total or 0, files_processed or job.files_processed)
                     await job_repo.complete_job(
                         job_id=job_uuid,
                         symbols_extracted=symbols_extracted or job.symbols_extracted,
                         nodes_created=nodes_created or job.graph_nodes_created,
                         edges_created=edges_created or job.graph_edges_created,
                     )
+                    if version_id:
+                        # Publish the snapshot in the same transaction as completion.
+                        await session.execute(
+                            update(RepositoryVersion)
+                            .where(
+                                RepositoryVersion.id == uuid.UUID(version_id),
+                                RepositoryVersion.repository_id.is_(None),
+                            )
+                            .values(repository_id=job.repository_id)
+                        )
                     if files_processed:
                         await job_repo.update_progress(job_uuid, 100, "completed", files_processed)
                 elif mapped_status == JobStatus.FAILED:
@@ -115,22 +144,25 @@ class JobStateMachine:
                         files_processed or job.files_processed,
                     )
                     if job.status != mapped_status:
-                        try:
-                            await job_repo.transition_status(job_uuid, mapped_status)
-                        except Exception:
-                            pass
+                        await job_repo.transition_status(job_uuid, mapped_status)
                 await session.commit()
+            return True
 
         if job_uuid is not None:
             try:
                 if db_session is not None:
-                    await _apply_update(db_session)
+                    if not await _apply_update(db_session, job_uuid):
+                        return
                 else:
                     from app.infrastructure.postgres.session import AsyncSessionLocal
                     async with AsyncSessionLocal() as session:
-                        await _apply_update(session)
+                        if not await _apply_update(session, job_uuid):
+                            return
             except Exception as err:
                 logger.warning("Failed persisting job state transition to DB", job_id=job_id, error=str(err))
+                if db_session is not None:
+                    await db_session.rollback()
+                    raise
 
         event_id = str(uuid.uuid4())
         event_payload = {

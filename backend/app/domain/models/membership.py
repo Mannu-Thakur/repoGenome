@@ -1,8 +1,13 @@
+from typing import TYPE_CHECKING
 import uuid
 from sqlalchemy import ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.infrastructure.postgres.base import Base, UUIDMixin, TimestampMixin
 from app.domain.enums import MemberRole
+
+if TYPE_CHECKING:
+    from app.domain.models import Organization, User
+
 
 class Membership(Base, UUIDMixin, TimestampMixin):
     __tablename__ = 'memberships'

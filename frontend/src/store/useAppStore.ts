@@ -1,3 +1,4 @@
+import useGraphStore from './useGraphStore';
 import { create } from 'zustand';
 import { Repository, IndexJob } from '../types';
 
@@ -8,6 +9,7 @@ interface AppState {
   activeJob: IndexJob | null;
   repositories: Repository[];
   token: string | null;
+  sessionId: number;
   isConnectModalOpen: boolean;
   isMobileSidebarOpen: boolean;
   isSidebarCollapsed: boolean;
@@ -20,7 +22,8 @@ interface AppState {
   setActiveRepository: (repo: Repository | null) => void;
   setActiveJob: (job: IndexJob | null) => void;
   setRepositories: (repos: Repository[]) => void;
-  setToken: (token: string | null) => void;
+  setToken: (token: string | null, refreshing?: boolean) => void;
+  syncSession: () => void;
   setIsConnectModalOpen: (isOpen: boolean) => void;
   setIsMobileSidebarOpen: (isOpen: boolean) => void;
   toggleMobileSidebar: () => void;
@@ -63,11 +66,12 @@ const applyTheme = (mode: ThemeMode) => {
 
 applyTheme(initialTheme);
 
-export const useAppStore = create<AppState>((set) => ({
+export const useAppStore = create<AppState>((set, get) => ({
   activeRepository: null,
   activeJob: null,
   repositories: [],
   token: safeGetStorage('token'),
+  sessionId: 0,
   isConnectModalOpen: false,
   isMobileSidebarOpen: false,
   isSidebarCollapsed: initialCollapsed,
@@ -78,12 +82,28 @@ export const useAppStore = create<AppState>((set) => ({
   selectedGraphNodeId: '',
   wsConnected: false,
   
-  setActiveRepository: (repo) => set({ activeRepository: repo }),
+  setActiveRepository: (repo) => {
+    if (repo?.id === get().activeRepository?.id) return set({ activeRepository: repo });
+    useGraphStore.setState(useGraphStore.getInitialState());
+    set({ activeRepository: repo, activeJob: null, selectedGraphNodeId: '',
+      selectedImpactTarget: '', riskCount: 0 });
+  },
   setActiveJob: (job) => set({ activeJob: job }),
-  setRepositories: (repos) => set({ repositories: repos }),
-  setToken: (token) => {
+  setRepositories: (repos) => {
+    const active = get().activeRepository;
+    if (active) get().setActiveRepository(repos.find(r => r.id === active.id) ?? repos[0] ?? null);
+    set({ repositories: repos });
+  },
+  syncSession: () => {
+    // Read the latest value. Queued storage events may already be obsolete.
+    const token = safeGetStorage('token');
+    if (token !== get().token) resetSession(token);
+  },
+  setToken: (token, refreshing = false) => {
     safeSetStorage('token', token);
-    set({ token });
+    if (refreshing) return set({ token });
+    if (!token) safeSetStorage('refresh_token', null);
+    resetSession(token);
   },
   setIsConnectModalOpen: (isOpen) => set({ isConnectModalOpen: isOpen }),
   setIsMobileSidebarOpen: (isOpen) => set({ isMobileSidebarOpen: isOpen }),
@@ -104,6 +124,15 @@ export const useAppStore = create<AppState>((set) => ({
   setSelectedGraphNodeId: (nodeId) => set({ selectedGraphNodeId: nodeId }),
   setWsConnected: (connected) => set({ wsConnected: connected })
 }));
+
+function resetSession(token: string | null) {
+  useGraphStore.setState(useGraphStore.getInitialState());
+  useAppStore.setState(state => ({
+    token, sessionId: state.sessionId + 1, repositories: [], activeRepository: null,
+    activeJob: null, selectedGraphNodeId: '', selectedImpactTarget: '', riskCount: 0,
+    isConnectModalOpen: false, isMobileSidebarOpen: false, wsConnected: false
+  }));
+}
 
 export default useAppStore;
 

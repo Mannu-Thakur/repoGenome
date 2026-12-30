@@ -15,3 +15,23 @@ RepoGenome is an AI-powered software architecture intelligence platform that par
 - **Databases**: PostgreSQL 16 + pgvector (relational & vector), Neo4j 5.24 (graph), Redis 7 (cache, broker, pub/sub)
 - **Background Workers**: Celery (`index`, `ai`, `webhook` queues)
 - **Frontend**: React 18, TypeScript, Vite, Cytoscape.js, Zustand
+
+
+## Runtime data flow
+
+~~~mermaid
+flowchart TD
+  Browser[React browser] --> API[FastAPI routes and middleware]
+  API --> DB[(Relational metadata)]
+  API --> Queue[Job scheduling and workers]
+  Queue --> Source[Temporary repository workspace]
+  Source --> Analysis[Parse, resolve, analyze]
+  Analysis --> DB
+  Analysis --> Graph[(Neo4j optional graph store)]
+  API --> Retrieval[Scoped evidence retrieval]
+  Retrieval --> AI[Optional LLM provider]
+  Queue --> Events[Redis / WebSocket progress]
+  Events --> Browser
+~~~
+
+The local preview uses SQLite and in-process fallback paths. Intended production dependencies require separate real-service validation. Database versions stage new analysis before publication. Uploaded archive sources are temporary; reindexing an archive requires a retained authorized source or another upload.

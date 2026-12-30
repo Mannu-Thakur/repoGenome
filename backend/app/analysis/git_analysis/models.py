@@ -36,6 +36,15 @@ class CommitData:
     deletions: int = 0
     is_merge: bool = False
 
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "sha": self.sha, "short_sha": self.short_sha,
+            "author_name": self.author_name, "author_email": self.author_email,
+            "timestamp": self.timestamp.isoformat(), "message": self.message,
+            "files_changed": self.files_changed, "insertions": self.insertions,
+            "deletions": self.deletions, "is_merge": self.is_merge,
+        }
+
     @property
     def sha(self) -> str:
         return self.commit_hash

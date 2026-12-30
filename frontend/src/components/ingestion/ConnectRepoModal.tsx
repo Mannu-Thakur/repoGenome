@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link2, UploadCloud, AlertCircle } from 'lucide-react';
 import useAppStore from '../../store/useAppStore';
-import { createRepository, uploadRepositoryArchive, listRepositories } from '../../api/repos';
+import { createRepository, uploadRepositoryArchive } from '../../api/repos';
 import { listOrganizations, listOrgProjects } from '../../api/auth';
 
 interface ConnectRepoModalProps {
@@ -26,7 +26,7 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
 
   const [sourceType, setSourceType] = useState<'github' | 'zip'>('github');
   const [githubUrl, setGithubUrl] = useState('');
-  const [branch, setBranch] = useState('main');
+  const [branch, setBranch] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [projectOptions, setProjectOptions] = useState<Array<{ id: string; label: string }>>([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
@@ -65,41 +65,66 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
     return () => { mounted = false; };
   }, [modalOpen, token]);
 
+  useEffect(() => {
+    if (!modalOpen || isSubmitting) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handleClose();
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [modalOpen, isSubmitting, handleClose]);
+
   if (!modalOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || (sourceType === 'zip' && !file)) return;
     setErrorMessage(null);
+    if (sourceType === 'github') {
+      const rawUrl = githubUrl.trim();
+      try {
+        const url = new URL(rawUrl);
+        if (!rawUrl.startsWith('https://') || /[?#]/.test(rawUrl) || /[\\\s]/.test(rawUrl) ||
+            !url.hostname || url.username || url.password || url.port !== '' || !url.pathname.replace(/\//g, '')) {
+          throw new Error();
+        }
+      } catch {
+        setErrorMessage('Use an HTTPS repository URL without credentials, query or fragment.');
+        return;
+      }
+    }
     setIsSubmitting(true);
 
     const repoName = sourceType === 'github' 
-      ? githubUrl.split('/').pop()?.replace('.git', '') || 'new-repository'
-      : file ? file.name.replace('.zip', '') : 'uploaded-repo';
+      ? githubUrl.trim().split(/[?#]/)[0].split('/').filter(Boolean).pop()?.replace(/\.git$/i, '') || 'new-repository'
+      : file ? file.name.replace(/\.zip$/i, '') : 'uploaded-repo';
 
     try {
       const trimmedBranch = branch.trim() || undefined;
       const projectId = selectedProjectId || undefined;
       const newRepo = sourceType === 'zip' && file
-        ? await uploadRepositoryArchive(file, repoName, trimmedBranch, projectId)
+        ? await uploadRepositoryArchive(file, repoName, undefined, projectId)
         : await createRepository({
             name: repoName,
             source_type: sourceType === 'github' ? 'github' : 'archive',
-            source_url: githubUrl || (file ? file.name : repoName),
+            source_url: githubUrl.trim(),
             branch: trimmedBranch,
             ...(projectId ? { project_id: projectId } : {}),
           });
       if (newRepo) {
         setActiveRepository(newRepo);
-        const updatedRepos = await listRepositories();
-        setRepositories(updatedRepos);
+        setRepositories([newRepo, ...useAppStore.getState().repositories.filter(r => r.id !== newRepo.id)]);
         onStartIngestion(sourceType, sourceType === 'github' ? githubUrl : (file ? file.name : ''), branch);
-        setIsSubmitting(false);
+        setFile(null);
+        setGithubUrl('');
+        setBranch('');
         handleClose();
         setActiveTab('graph-explorer');
       }
     } catch (err: any) {
-      setIsSubmitting(false);
       setErrorMessage(err?.message || 'Failed to connect repository. Please ensure backend server is running.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -112,10 +137,10 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
           className="fixed inset-0 transition-opacity" 
           style={{ background: 'rgba(0, 0, 0, 0.65)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
           aria-hidden="true" 
-          onClick={handleClose}
+          onClick={isSubmitting ? undefined : handleClose}
         />
 
-        <div className="glass-panel inline-block align-bottom text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full z-10 animate-fade-in" style={{ border: '1px solid var(--glass-border-hover)', background: 'var(--glass-bg)', boxShadow: 'var(--glass-shadow-lg)' }}>
+        <div className="glass-panel connect-panel w-full min-w-0 inline-block align-bottom text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full z-10 animate-fade-in" style={{ border: '1px solid var(--glass-border-hover)', background: 'var(--bg-secondary)', boxShadow: 'var(--glass-shadow-lg)' }}>
           {/* Header */}
           <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--glass-border)', background: 'rgba(255, 255, 255, 0.03)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -203,7 +228,7 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
               <div>
                 <label htmlFor="github-url" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Repository URL</label>
                 <input
-                  type="text"
+                  type="url" maxLength={1024}
                   id="github-url"
                   required
                   value={githubUrl}
@@ -230,28 +255,28 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
                     <input id="file-upload" name="file-upload" type="file" className="sr-only" accept=".zip" onChange={(e) => setFile(e.target.files?.[0] || null)} />
                   </label>
                   <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>ZIP archive up to 500MB</p>
-                  {file && <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--emerald)', marginTop: 6 }}>{file.name}</p>}
+                  {file && <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--emerald)', marginTop: 6 }} className="break-all">{file.name}</p>}
                 </div>
               </div>
             )}
 
-            <div>
+            {sourceType === 'github' && <div>
               <label htmlFor="branch-name" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Branch (Optional)</label>
               <input
                 type="text"
                 id="branch-name"
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
-                placeholder="main"
+                placeholder="Use repository default" maxLength={255}
                 className="glass-input"
                 style={{ width: '100%', padding: '10px 14px', fontSize: 13 }}
               />
-            </div>
+            </div>}
 
             {projectOptions.length > 0 && (
               <div>
                 <label htmlFor="project-scope" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                  Organization Project (Optional)
+                  Organization Project
                 </label>
                 <select
                   id="project-scope"
@@ -260,12 +285,19 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
                   className="glass-input"
                   style={{ width: '100%', padding: '10px 14px', fontSize: 13 }}
                 >
-                  <option value="">Personal / Unscoped</option>
+                  <option value="">Shared (local development only)</option>
                   {projectOptions.map((opt) => (
                     <option key={opt.id} value={opt.id}>{opt.label}</option>
                   ))}
                 </select>
               </div>
+            )}
+
+            {!selectedProjectId && (
+              <p role="note" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Local repositories without a project are shared with all users of this instance.
+                Staging and production require an organization project.
+              </p>
             )}
 
             {errorMessage && (
@@ -275,10 +307,10 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 16, borderTop: '1px solid var(--glass-border)', background: 'transparent' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 10, paddingTop: 16, borderTop: '1px solid var(--glass-border)', background: 'transparent' }}>
               <button
                 type="button"
-                onClick={handleClose}
+                onClick={isSubmitting ? undefined : handleClose}
                 disabled={isSubmitting}
                 className="btn-ghost"
                 style={{ padding: '9px 18px', fontSize: 13 }}
@@ -287,7 +319,7 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting || (sourceType === 'github' ? !githubUrl : !file)}
+                disabled={isSubmitting || (sourceType === 'github' ? !githubUrl.trim() : !file)}
                 className="btn-primary"
                 style={{ opacity: isSubmitting ? 0.7 : 1, padding: '9px 20px', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}
               >

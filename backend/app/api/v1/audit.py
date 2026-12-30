@@ -18,8 +18,8 @@ async def list_audit_events(
     limit: int = Query(default=50, ge=1, le=200),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-):
-    filters: dict = {}
+) -> list[dict[str, object]]:
+    filters: dict[str, str | uuid.UUID] = {}
     if organization_id:
         try:
             org_uuid = uuid.UUID(organization_id)

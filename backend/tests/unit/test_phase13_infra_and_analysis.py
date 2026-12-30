@@ -71,8 +71,9 @@ def test_parse_and_git_stages_offload_sync_work_to_threads(tmp_path: Path):
     )
 
     fake_analyzer = MagicMock()
+    fake_analyzer.__enter__.return_value = fake_analyzer
     fake_analyzer.get_commits.return_value = []
-    fake_analyzer.compute_file_churn.return_value = {}
+    fake_analyzer.summarize_churn.return_value = {}
 
     async def _run():
         p_res = await ParseStage().execute(ctx)
@@ -83,7 +84,7 @@ def test_parse_and_git_stages_offload_sync_work_to_threads(tmp_path: Path):
             g_res = await GitAnalysisStage().execute(ctx)
             assert g_res.success
             fake_analyzer.get_commits.assert_called_once()
-            fake_analyzer.compute_file_churn.assert_called_once()
+            fake_analyzer.summarize_churn.assert_called_once()
 
     asyncio.run(_run())
 

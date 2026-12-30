@@ -9,15 +9,29 @@ interface MarkdownRendererProps {
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, className = '' }) => {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
-  const handleCopy = (code: string, index: number) => {
-    navigator.clipboard?.writeText(code).catch(() => {});
-    setCopiedIndex(index);
-    setTimeout(() => setCopiedIndex(null), 2000);
+  const [copyError, setCopyError] = useState<number | null>(null);
+  const timeout = React.useRef<ReturnType<typeof setTimeout>>();
+  React.useEffect(() => () => clearTimeout(timeout.current), []);
+
+  const handleCopy = async (code: string, index: number) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedIndex(index);
+      setCopyError(null);
+    } catch {
+      setCopiedIndex(null);
+      setCopyError(index);
+    }
+    clearTimeout(timeout.current);
+    timeout.current = setTimeout(() => {
+      setCopiedIndex(null);
+      setCopyError(null);
+    }, 2000);
   };
 
   // Helper to parse inline formatting (bold, italic, inline code, links)
   const parseInline = (text: string): React.ReactNode[] => {
-    const regex = /(`[^`]+`|\*\*[^*]+\*\*|_[^_]+_|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
+    const regex = /(`[^`]+`|\*\*[^*]+\*\*|(?<!\w)_[^_]+_(?!\w)|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
     const parts = text.split(regex);
 
     return parts.map((part, i) => {
@@ -71,7 +85,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
         // Prevent javascript: and protocol-relative // XSS/open-redirect vectors
         const isSafeUrl =
           /^https?:\/\//i.test(href) ||
-          (href.startsWith('/') && !href.startsWith('//')) ||
+          (/^\/(?![\\/])/.test(href) && !/[\s\\]/.test(href)) ||
           href.startsWith('#');
         return (
           <a
@@ -151,7 +165,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
                 }}
               >
                 {isCopied ? <Check style={{ width: 12, height: 12 }} /> : <Copy style={{ width: 12, height: 12 }} />}
-                {isCopied ? 'Copied' : 'Copy'}
+                {isCopied ? 'Copied' : copyError === bIdx ? 'Copy failed' : 'Copy'}
               </button>
             </div>
             <pre

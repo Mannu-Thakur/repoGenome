@@ -1,16 +1,9 @@
 import pytest
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
-import asyncio
 from typing import AsyncGenerator
 
-@pytest.fixture(scope="session")
-def event_loop():
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
-
-@pytest.fixture(scope="session")
+@pytest.fixture
 async def db_engine():
     engine = create_async_engine("postgresql+asyncpg://postgres:postgres@localhost:5432/test_db")
     yield engine

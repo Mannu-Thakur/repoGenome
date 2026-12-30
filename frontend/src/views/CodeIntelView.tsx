@@ -4,12 +4,9 @@ import useAppStore from '../store/useAppStore';
 import { getCommits, GitCommitItem } from '../api/git';
 import { searchSymbols, SymbolItem } from '../api/symbols';
 import { listAuditEvents, AuditEventItem } from '../api/audit';
-import { listRepositories } from '../api/repos';
 
 const CodeIntelView: React.FC = () => {
   const activeRepository = useAppStore((state) => state.activeRepository);
-  const setActiveRepository = useAppStore((state) => state.setActiveRepository);
-  const setRepositories = useAppStore((state) => state.setRepositories);
   const setSelectedImpactTarget = useAppStore((state) => state.setSelectedImpactTarget);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
   const token = useAppStore((state) => state.token);
@@ -26,18 +23,6 @@ const CodeIntelView: React.FC = () => {
   const [auditLoading, setAuditLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!activeRepository) {
-      listRepositories()
-        .then((repos) => {
-          if (Array.isArray(repos) && repos.length > 0) {
-            setRepositories(repos);
-            setActiveRepository(repos[0]);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [activeRepository, setActiveRepository, setRepositories]);
 
   useEffect(() => {
     if (subTab !== 'symbols' || !activeRepository?.id) return;
@@ -194,7 +179,7 @@ const CodeIntelView: React.FC = () => {
                       <td style={{ textAlign: 'right' }}>
                         <button
                           className="neo-btn"
-                          onClick={() => handleAnalyzeSymbol(sym.qualified_name || sym.name)}
+                          onClick={() => handleAnalyzeSymbol(sym.id || sym.qualified_name || sym.name)}
                           style={{ color: '#38bdf8', fontSize: 12, padding: '4px 10px' }}
                         >
                           <Play style={{ width: 11, height: 11 }} />
@@ -220,7 +205,7 @@ const CodeIntelView: React.FC = () => {
           </div>
           {commits.length === 0 ? (
             <div style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
-              {commitsLoading ? 'Reading git commit history...' : 'No git commit history available for this repository (local .git checkout required).'}
+              {commitsLoading ? 'Reading git commit history...' : 'No indexed Git history is available. Re-index a remote repository to collect its history; ZIP uploads do not include Git history.'}
             </div>
           ) : (
             <table className="glass-table">

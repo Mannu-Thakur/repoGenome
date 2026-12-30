@@ -1,3 +1,8 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver
+
 ALLOWED_REL_TYPES = frozenset(
     {
         "CALLS",
@@ -26,10 +31,10 @@ def _clamp_depth(depth: int, minimum: int = 1, maximum: int = 10) -> int:
 
 
 class DependencyQueries:
-    def __init__(self, driver):
+    def __init__(self, driver: "AsyncDriver") -> None:
         self.driver = driver
     
-    async def find_callers(self, symbol_id: str, depth: int = 5) -> list[dict]:
+    async def find_callers(self, symbol_id: str, depth: int = 5) -> list[dict[str, object]]:
         """Find all symbols that call this symbol, up to depth."""
         safe_depth = _clamp_depth(depth, 1, 10)
         async with self.driver.session() as session:
@@ -41,7 +46,7 @@ class DependencyQueries:
             """, {"symbol_id": symbol_id, "limit": 100})
             return [dict(r) async for r in result]
 
-    async def find_dependencies(self, node_id: str, rel_types: list[str], depth: int = 3) -> list[dict]:
+    async def find_dependencies(self, node_id: str, rel_types: list[str], depth: int = 3) -> list[dict[str, object]]:
         rel_pattern = _sanitize_rel_pattern(rel_types)
         safe_depth = _clamp_depth(depth, 1, 10)
         async with self.driver.session() as session:
@@ -66,13 +71,17 @@ class DependencyQueries:
             cycles: list[list[str]] = []
             async for r in result:
                 cycle = list(r["cycle"])
-                key = tuple(sorted(cycle))
+                # Rotations describe the same directed cycle. Other orderings may
+                # traverse different edges even if the set of nodes is identical.
+                if not cycle:
+                    continue
+                key = min(tuple(cycle[i:] + cycle[:i]) for i in range(len(cycle)))
                 if key and key not in seen:
                     seen.add(key)
                     cycles.append(cycle)
             return cycles
 
-    async def find_shortest_path(self, source_id: str, target_id: str) -> list[dict] | None:
+    async def find_shortest_path(self, source_id: str, target_id: str) -> dict[str, object] | None:
         async with self.driver.session() as session:
             result = await session.run("""
                 MATCH (source {id: $source_id}), (target {id: $target_id})

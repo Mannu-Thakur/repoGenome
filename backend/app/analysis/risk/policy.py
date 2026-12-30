@@ -1,7 +1,7 @@
 from typing import Dict
 
 class RiskPolicy:
-    def __init__(self):
+    def __init__(self) -> None:
         self.complexity_weight: float = 0.25
         self.coupling_weight: float = 0.25
         self.churn_weight: float = 0.20

@@ -1,14 +1,17 @@
 export interface Repository {
   id: string;
   name: string;
+  project_id?: string | null;
   url?: string;
   source_url?: string;
-  branch?: string;
+  branch?: string | null;
+  source_type?: string | null;
   createdAt?: string;
   created_at?: string;
   updatedAt?: string;
   updated_at?: string;
   stats?: {
+    last_indexed_at?: string | null;
     files?: number;
     symbols?: number;
     apis?: number;
@@ -50,6 +53,7 @@ export interface IndexStage {
   id: string;
   jobId: string;
   name: string;
+  project_id?: string | null;
   status: JobStatus;
   progress: number;
   message?: string;

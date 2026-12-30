@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import ChatContainer from '../components/ai/ChatContainer';
 import Logo from '../components/common/Logo';
 import useAppStore from '../store/useAppStore';
 import { createChatSession, listChatSessions, getChatMessages, sendMessage, deleteChatSession } from '../api/ai';
-import { listRepositories, getRepositoryMetrics } from '../api/repos';
+import { getRepositoryMetrics } from '../api/repos';
 import { Sparkles, GitBranch, Cpu, FileCode2, Zap, ShieldAlert, Activity, Plus, MessageSquare, Trash2 } from 'lucide-react';
 
 const AiAssistantView: React.FC = () => {
   const activeRepository = useAppStore((state) => state.activeRepository);
-  const setActiveRepository = useAppStore((state) => state.setActiveRepository);
-  const setRepositories = useAppStore((state) => state.setRepositories);
-  const wsConnected = useAppStore((state) => state.wsConnected);
+  const conversation = useRef(0);
+  const listRequest = useRef(0);
+  const [contextOpen, setContextOpen] = useState(false);
+  const [chatError, setChatError] = useState('');
 
   const [messages, setMessages] = useState<any[]>([]);
   const [isTyping, setIsTyping] = useState<boolean>(false);
@@ -28,9 +29,10 @@ const AiAssistantView: React.FC = () => {
   });
 
   const refreshSessions = (repoId: string) => {
+    const request = ++listRequest.current;
     listChatSessions(repoId, 20)
       .then((list) => {
-        if (Array.isArray(list)) {
+        if (request === listRequest.current && Array.isArray(list)) {
           const normalized = list
             .map((s: any) => ({
               session_id: String(s.session_id || s.id || ''),
@@ -45,10 +47,16 @@ const AiAssistantView: React.FC = () => {
 
   const handleSelectSession = async (targetSessionId: string) => {
     if (!activeRepository?.id) return;
+    const request = ++conversation.current;
+    setContextOpen(false);
+    setIsTyping(false);
+    setChatError('');
+    setMessages([]);
     setSessionId(targetSessionId);
     setLoadingHistory(true);
     try {
       const history = await getChatMessages(targetSessionId, 100);
+      if (request !== conversation.current) return;
       if (Array.isArray(history) && history.length > 0) {
         setMessages(
           history.map((m) => ({
@@ -62,13 +70,18 @@ const AiAssistantView: React.FC = () => {
         setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
       }
     } catch {
-      setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
+      if (request === conversation.current) setChatError('Could not load chat history. Select the session again to retry.');
     } finally {
-      setLoadingHistory(false);
+      if (request === conversation.current) setLoadingHistory(false);
     }
   };
 
   const handleNewChat = () => {
+    conversation.current++;
+    setContextOpen(false);
+    setChatError('');
+    setLoadingHistory(false);
+    setIsTyping(false);
     setSessionId(null);
     if (activeRepository) {
       setMessages([makeWelcomeMessage(activeRepository.id, activeRepository.name)]);
@@ -77,14 +90,16 @@ const AiAssistantView: React.FC = () => {
 
   const handleDeleteSession = async (targetSessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const request = conversation.current;
     try {
       await deleteChatSession(targetSessionId);
+      listRequest.current++;
       setSessions((prev) => prev.filter((s) => s.session_id !== targetSessionId));
-      if (sessionId === targetSessionId) {
+      if (request === conversation.current && sessionId === targetSessionId) {
         handleNewChat();
       }
     } catch {
-      // ignore failed deletes in UI
+      if (request === conversation.current) setChatError('Could not delete this session. Please retry.');
     }
   };
 
@@ -122,20 +137,11 @@ const AiAssistantView: React.FC = () => {
     }
   }, [activeRepository?.id]);
 
-  useEffect(() => {
-    if (!activeRepository) {
-      listRepositories()
-        .then((repos) => {
-          if (Array.isArray(repos) && repos.length > 0) {
-            setRepositories(repos);
-            setActiveRepository(repos[0]);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [activeRepository, setActiveRepository, setRepositories]);
 
   const handleSendMessage = async (userText: string) => {
+    if (loadingHistory || isTyping) return;
+    const request = conversation.current;
+    setChatError('');
     const userMsg = {
       id: String(Date.now()),
       role: 'user' as const,
@@ -147,6 +153,7 @@ const AiAssistantView: React.FC = () => {
 
     if (!activeRepository?.id) {
       setTimeout(() => {
+        if (request !== conversation.current) return;
         setMessages((prev) => [...prev, {
           id: String(Date.now() + 1),
           role: 'assistant' as const,
@@ -166,6 +173,7 @@ const AiAssistantView: React.FC = () => {
       let activeSessionId = sessionId;
       if (!activeSessionId) {
         const sessionRes: any = await createChatSession(repoId);
+        if (request !== conversation.current) return;
         activeSessionId = sessionRes?.session_id || sessionRes?.id || null;
         if (activeSessionId) {
           setSessionId(activeSessionId);
@@ -177,17 +185,21 @@ const AiAssistantView: React.FC = () => {
         throw new Error("Failed to initialize session");
       }
 
-      const response: any = await sendMessage(activeSessionId, userText, repoId);
+      const response = await sendMessage(activeSessionId, userText, repoId);
+      if (request !== conversation.current) return;
       const botMsg = {
         id: String(Date.now() + 1),
         role: 'assistant' as const,
-        content: response.answer || `Analyzed **${activeRepository?.name || 'repository'}** for: *"${userText}"*.`,
-        confidence: response.confidence ? (response.confidence <= 1 ? Math.round(response.confidence * 100) : Math.round(response.confidence)) : 95,
-        citations: Array.isArray(response.citations) ? response.citations : [],
+        content: response.answer || 'No answer was returned.',
+        confidence: typeof response.confidence === 'number'
+          ? Math.round(response.confidence <= 1 ? response.confidence * 100 : response.confidence)
+          : undefined,
+        citations: response.citations,
         timestamp: new Date().toISOString()
       };
       setMessages((prev) => [...prev, botMsg]);
     } catch {
+      if (request !== conversation.current) return;
       const errorMsg = {
         id: String(Date.now() + 1),
         role: 'assistant' as const,
@@ -198,12 +210,12 @@ const AiAssistantView: React.FC = () => {
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
-      setIsTyping(false);
+      if (request === conversation.current) setIsTyping(false);
     }
   };
 
   // Real-time active status logic
-  const isEngineActive = !!activeRepository && (wsConnected || metrics.symbols > 0);
+  const isEngineActive = !!activeRepository && (metrics.files > 0 || metrics.symbols > 0);
   const statusText = !activeRepository
     ? 'No Repository Selected'
     : isEngineActive
@@ -211,7 +223,7 @@ const AiAssistantView: React.FC = () => {
     : 'Engine Standby';
 
   return (
-    <div style={{ flex: 1, height: 'calc(100dvh - 96px)', maxHeight: 'calc(100dvh - 96px)', minHeight: 0, display: 'flex', gap: 18, width: '100%', maxWidth: 1440, margin: '0 auto', overflow: 'hidden' }} className="animate-fade-in">
+    <div style={{ flex: 1, height: 'calc(100dvh - 96px)', maxHeight: 'calc(100dvh - 96px)', minHeight: 0, display: 'flex', gap: 18, width: '100%', maxWidth: 1440, margin: '0 auto', overflow: 'hidden' }} className="assistant-layout animate-fade-in">
       {/* Main Skeuomorphic Chat Panel */}
       <div
         className="skeuo-panel"
@@ -230,6 +242,10 @@ const AiAssistantView: React.FC = () => {
           {/* Logo on Left */}
           <div style={{ display: 'flex', alignItems: 'center' }}>
             <Logo size="sm" />
+            <button className="btn-ghost assistant-context-toggle" aria-expanded={contextOpen}
+              aria-controls="assistant-context" onClick={() => setContextOpen(open => !open)}>
+              {contextOpen ? 'Back to chat' : 'Sessions & details'}
+            </button>
           </div>
 
           {/* Skeuomorphic Tactile Status LED Badge */}
@@ -263,9 +279,12 @@ const AiAssistantView: React.FC = () => {
           </div>
         </div>
 
+        {chatError && <div role="alert" style={{ padding: 12 }}>{chatError}</div>}
+        {loadingHistory && <div role="status" style={{ padding: 12 }}>Loading conversation...</div>}
         {/* Chat Scroll & Input Area */}
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
-          <ChatContainer
+          <ChatContainer key={conversation.current}
+            loadingHistory={loadingHistory}
             messages={messages}
             isTyping={isTyping}
             onSendMessage={handleSendMessage}
@@ -274,7 +293,7 @@ const AiAssistantView: React.FC = () => {
       </div>
 
       {/* Right Sidebar - Active Context & Telemetry */}
-      <div style={{ flex: '0 0 300px', width: 300, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14, height: '100%', overflow: 'hidden' }}>
+      <div id="assistant-context" className={contextOpen ? 'open' : ''}>
         {/* Active Context Card */}
         <div
           className="skeuo-card"
@@ -297,8 +316,8 @@ const AiAssistantView: React.FC = () => {
             <div className="skeuo-slot" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, padding: '9px 12px' }}>
               <span style={{ color: '#e2e8f0', fontWeight: 500 }}>Index State</span>
               <span className="skeuo-status-badge" style={{ fontSize: 10, padding: '3px 9px' }}>
-                <span className={`skeuo-led-lens ${activeRepository ? 'skeuo-led-lens-active' : 'skeuo-led-lens-danger'}`} style={{ width: 7, height: 7 }} />
-                <span style={{ color: activeRepository ? '#34d399' : '#fb7185' }}>{activeRepository ? 'Indexed' : 'Standby'}</span>
+                <span className={`skeuo-led-lens ${isEngineActive ? 'skeuo-led-lens-active' : 'skeuo-led-lens-danger'}`} style={{ width: 7, height: 7 }} />
+                <span style={{ color: isEngineActive ? '#34d399' : '#fb7185' }}>{loadingMetrics ? 'Checking' : isEngineActive ? 'Indexed' : 'Standby'}</span>
               </span>
             </div>
           </div>
@@ -317,7 +336,7 @@ const AiAssistantView: React.FC = () => {
               {loadingHistory && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Loading...</span>}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {sessions.slice(0, 8).map((s) => {
+              {sessions.map((s) => {
                 const isSelected = s.session_id === sessionId;
                 return (
                   <div

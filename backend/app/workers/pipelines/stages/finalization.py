@@ -29,6 +29,7 @@ class FinalizationStage(BasePipelineStage):
             "COMPLETED",
             progress=100,
             message="Pipeline finalized successfully",
+            version_id=context.repository_version_id,
             files_processed=files_count,
             symbols_extracted=symbols_count,
             nodes_created=nodes_count,

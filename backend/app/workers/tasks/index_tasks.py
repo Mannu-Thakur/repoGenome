@@ -2,52 +2,42 @@ import asyncio
 import uuid
 import structlog
 from typing import Any
-from sqlalchemy import select
-from app.workers.worker import celery_app
+from app.application.services.pipeline_runner import staged_version
+from app.workers.worker import TaskContext, worker_task
 from app.workers.pipelines.index_pipeline import IndexPipeline
 
 logger = structlog.get_logger(__name__)
 
 
 async def _run_job_with_session(job_id: str) -> None:
-    from app.domain.models import IndexJob, RepositoryVersion
+    from app.domain.models import IndexJob
     from app.infrastructure.neo4j.driver import close_driver, get_driver
     from app.infrastructure.postgres.session import AsyncSessionLocal, dispose_engine
 
     neo4j_driver = None
     try:
         async with AsyncSessionLocal() as session:
-            repository_id = None
-            version_id = None
-            try:
-                job_uuid = uuid.UUID(str(job_id))
-                job = (await session.execute(select(IndexJob).where(IndexJob.id == job_uuid))).scalars().first()
-                if job:
-                    repository_id = str(job.repository_id)
-                    version = RepositoryVersion(
-                        id=uuid.uuid4(),
-                        repository_id=job.repository_id,
-                        commit_sha=job.commit_sha or "head",
-                    )
-                    session.add(version)
-                    await session.flush()
-                    version_id = str(version.id)
-            except (ValueError, TypeError):
-                pass
+            from app.domain.enums import JobStatus
+
+            job = await session.get(IndexJob, uuid.UUID(job_id))
+            if not job or job.status in {JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.FAILED}:
+                return
+            repository_id = str(job.repository_id)
 
             try:
                 neo4j_driver = await get_driver()
             except Exception:
                 neo4j_driver = None
 
-            pipeline = IndexPipeline()
-            await pipeline.execute(
-                job_id=job_id,
-                repository_id=repository_id,
-                repository_version_id=version_id,
-                db_session=session,
-                neo4j_driver=neo4j_driver,
-            )
+            async with staged_version(session, job.commit_sha) as version_id:
+                pipeline = IndexPipeline()
+                await pipeline.execute(
+                    job_id=job_id,
+                    repository_id=repository_id,
+                    repository_version_id=str(version_id),
+                    db_session=session,
+                    neo4j_driver=neo4j_driver,
+                )
     finally:
         if neo4j_driver is not None:
             try:
@@ -80,8 +70,8 @@ async def _mark_job_failed(job_id: str, error_message: str) -> None:
             pass
 
 
-@celery_app.task(bind=True, max_retries=3)
-def run_index_job(self: Any, job_id: str) -> None:
+@worker_task
+def run_index_job(self: TaskContext, job_id: str) -> None:
     logger.bind(job_id=job_id).info("Starting run_index_job task")
     try:
         asyncio.run(_run_job_with_session(job_id))

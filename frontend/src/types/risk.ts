@@ -18,5 +18,6 @@ export interface RiskSummary {
   risk_score: number;
   total_findings: number;
   findings_by_severity: Record<string, number>;
+  findings_by_type?: Record<string, number>;
 }
 

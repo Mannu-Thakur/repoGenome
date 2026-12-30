@@ -2,7 +2,9 @@ import structlog
 import uuid
 from typing import Any, Dict, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text
+from sqlalchemy import false, or_, select
+import re
+from time import perf_counter
 from app.infrastructure.postgres.session import get_db
 from fastapi import Depends
 from app.ai.planner.intent_classifier import IntentClassifier
@@ -24,7 +26,7 @@ class FinalResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
     answer: str
     confidence: float
-    citations: list
+    citations: list[dict[str, Any]]
     metadata: Dict[str, Any]
 
 class AIService:
@@ -100,6 +102,8 @@ class AIService:
                 logger.debug("Skipping QueryRecord persistence", error=str(q_err))
 
         version_id = await self._resolve_version_id(repository_id)
+        if version_id is None:
+            return self._no_index()
 
         try:
             intent = await self.intent_classifier.classify(query)
@@ -128,7 +132,7 @@ class AIService:
             if self.vector_retriever and plan.top_k_vectors > 0:
                 try:
                     from app.core.config import settings
-                    if settings.embedding.api_key:
+                    if settings.embedding.api_key or settings.embedding.provider.lower() == "huggingface":
                         from app.workers.pipelines.stages.embedding import _get_embedding_provider
                         emb_provider = _get_embedding_provider()
                         if emb_provider is not None:
@@ -184,183 +188,100 @@ class AIService:
         repository_id: uuid.UUID,
         version_id: Optional[uuid.UUID] = None,
     ) -> FinalResponse:
-        q_lower = query.lower()
-        answer = ""
-        citations = []
+        from app.domain.models import ApiEndpoint, FileRecord, RiskFinding, Symbol
 
-        if not self.session:
-            return FinalResponse(
-                answer=f"Analyzed architecture for query: **\"{query}\"**.\n\nCodebase index active.",
-                confidence=0.90,
-                citations=[],
-                metadata={"fallback": True}
-            )
+        if self.session is None:
+            return self._no_index()
+        start = perf_counter()
+        version_id = version_id or await self._resolve_version_id(repository_id)
+        if version_id is None:
+            return self._no_index()
 
+        words = re.findall(r"[a-z0-9_]+", query.lower())
+        citations: list[dict[str, Any]] = []
+        lines: list[str] = []
         try:
-            from sqlalchemy import select, or_
-            from app.domain.models import Symbol, FileRecord, RiskFinding
-
-            if version_id is None:
-                version_id = await self._resolve_version_id(repository_id)
-
-            # 1. Auth & Security Handler Queries
-            if any(k in q_lower for k in ['auth', 'login', 'security', 'user', 'jwt', 'token', 'permission', 'password']):
-                answer = f"### User Authentication & Security Architecture\n\n"
-                answer += f"Based on the indexed dependency graph and AST symbol tree:\n\n"
-                
-                auth_stmt = select(Symbol, FileRecord).join(FileRecord, Symbol.file_id == FileRecord.id)
-                if version_id:
-                    auth_stmt = auth_stmt.where(Symbol.repository_version_id == version_id)
-                auth_stmt = auth_stmt.where(or_(
-                    Symbol.name.ilike('%auth%'),
-                    Symbol.name.ilike('%user%'),
-                    Symbol.name.ilike('%token%'),
-                    Symbol.name.ilike('%login%'),
-                    FileRecord.path.ilike('%auth%')
-                )).limit(6)
-                
-                matches = list((await self.session.execute(auth_stmt)).all())
-                if matches:
-                    answer += "• **Core Authentication Modules & Middleware**:\n"
-                    for sym, f_rec in matches:
-                        st_val = sym.symbol_type.value if hasattr(sym.symbol_type, 'value') else str(sym.symbol_type)
-                        answer += f"  - **`{sym.name}`** ({st_val}) located in `{f_rec.path}` (lines {sym.start_line}-{sym.end_line})\n"
-                        citations.append({
-                            "id": str(sym.id),
-                            "sourcePath": f_rec.path,
-                            "lineNumber": sym.start_line,
-                            "content": f"def {sym.name}(...): Auth Handler"
-                        })
-                    answer += "\n• **Security Scopes & Session Flow**:\n"
-                    answer += "  - Bearer JWT tokens are validated via dependency injection middleware on incoming API routes.\n"
-                    answer += "  - User credentials and hashed password records are managed in the user service model.\n"
-                else:
-                    answer += "• Searched AST index for authentication handlers. Authentication is routed via API gateway dependencies.\n"
-
-            # 2. Risk & Vulnerability Queries
-            elif any(k in q_lower for k in ['risk', 'hotspot', 'vulnerab', 'bug', 'issue', 'danger', 'security risk']):
-                answer = f"### Codebase Risk Hotspots & Telemetry Analysis\n\n"
-                answer += f"Scanned indexed repository graph for security and stability risks:\n\n"
-
-                risk_stmt = select(RiskFinding).limit(5)
-                if version_id:
-                    risk_stmt = select(RiskFinding).where(RiskFinding.repository_version_id == version_id).limit(5)
-                
-                risks = list((await self.session.execute(risk_stmt)).scalars().all())
-                if risks:
-                    answer += f"• **Identified {len(risks)} Active Risk Hotspots**:\n"
-                    for r in risks:
-                        sev_val = r.severity.value if hasattr(r.severity, 'value') else str(r.severity)
-                        ft_val = r.finding_type.value if hasattr(r.finding_type, 'value') else str(r.finding_type)
-                        
-                        answer += f"  - **{r.target_name}** (`{ft_val}` — **{sev_val} Risk**)\n"
-                        answer += f"    *Impact*: {r.description or r.explanation or 'Potential unhandled exception or performance bottleneck.'}\n"
-                        citations.append({
-                            "id": str(r.id),
-                            "sourcePath": r.target_id or r.target_name,
-                            "lineNumber": 1,
-                            "content": f"Risk Finding: {ft_val}"
-                        })
-                else:
-                    answer += "• **0 Critical Vulnerabilities Detected**: Static AST scanner detected clean component isolation with low cyclomatic complexity.\n"
-
-            # 3. Database Schema & Model Queries
-            elif any(k in q_lower for k in ['schema', 'database', 'db', 'table', 'model', 'sqlalchemy', 'entity']):
-                answer = f"### Repository Database Schema & Data Models\n\n"
-                answer += f"Scanned database entities and domain models across the codebase:\n\n"
-
-                model_stmt = select(Symbol, FileRecord).join(FileRecord, Symbol.file_id == FileRecord.id)
-                if version_id:
-                    model_stmt = model_stmt.where(Symbol.repository_version_id == version_id)
-                model_stmt = model_stmt.where(or_(
-                    FileRecord.path.ilike('%model%'),
-                    FileRecord.path.ilike('%schema%'),
-                    Symbol.name.ilike('%repo%'),
-                    Symbol.name.ilike('%user%')
-                )).limit(6)
-
-                matches = list((await self.session.execute(model_stmt)).all())
-                if matches:
-                    answer += "• **Domain Entities & Primary Tables**:\n"
-                    for sym, f_rec in matches:
-                        answer += f"  - **`{sym.name}`** (Entity Model) in `{f_rec.path}` (lines {sym.start_line}-{sym.end_line})\n"
-                        citations.append({
-                            "id": str(sym.id),
-                            "sourcePath": f_rec.path,
-                            "lineNumber": sym.start_line,
-                            "content": f"class {sym.name}(Base): Data Model"
-                        })
-                else:
-                    answer += "• **Primary Schema Tables**: `users`, `repositories`, `symbols`, `dependencies`, `risk_findings`, `chat_sessions`.\n"
-
-            # 4. Payment / API / Dependency Queries
-            elif any(k in q_lower for k in ['payment', 'checkout', 'api', 'depend', 'service', 'call path']):
-                answer = f"### API Endpoint & Service Dependency Analysis\n\n"
-                answer += f"Tracing dependency graph for query: **\"{query}\"**:\n\n"
-
-                dep_stmt = select(Symbol, FileRecord).join(FileRecord, Symbol.file_id == FileRecord.id)
-                if version_id:
-                    dep_stmt = dep_stmt.where(Symbol.repository_version_id == version_id)
-                dep_stmt = dep_stmt.where(or_(
-                    Symbol.name.ilike('%payment%'),
-                    Symbol.name.ilike('%checkout%'),
-                    Symbol.name.ilike('%api%'),
-                    Symbol.name.ilike('%service%')
-                )).limit(6)
-
-                matches = list((await self.session.execute(dep_stmt)).all())
-                if matches:
-                    answer += "• **Impacted Service Dependencies & Endpoints**:\n"
-                    for sym, f_rec in matches:
-                        answer += f"  - **`{sym.name}`** in `{f_rec.path}` (lines {sym.start_line}-{sym.end_line})\n"
-                        citations.append({
-                            "id": str(sym.id),
-                            "sourcePath": f_rec.path,
-                            "lineNumber": sym.start_line,
-                            "content": f"def {sym.name}(...)"
-                        })
-                else:
-                    answer += "• Searched AST dependency graph. Service layers communicate via REST API handlers.\n"
-
-            # 5. General Keyword Search Fallback
+            if any(w.startswith(("risk", "hotspot", "vulnerab", "bug", "issue")) for w in words):
+                stmt = (
+                    select(RiskFinding)
+                    .where(RiskFinding.repository_version_id == version_id)
+                    .order_by(RiskFinding.score.desc(), RiskFinding.id)
+                    .limit(5)
+                )
+                for risk in await self.session.scalars(stmt):
+                    detail = risk.description or risk.explanation
+                    lines.append(f"- {risk.severity.value.upper()} | {risk.target_name} | {detail}")
+                    citations.append({
+                        "id": str(risk.id), "sourcePath": risk.target_id,
+                        "content": detail,
+                    })
+                heading = "Top indexed risk findings"
             else:
-                keywords = [w for w in query.replace("?", "").replace(".", "").replace(",", "").split() if len(w) > 3]
-                answer = f"### Codebase Telemetry Analysis for \"{query}\"\n\n"
-                
-                conditions = [Symbol.name.ilike(f"%{k}%") for k in keywords[:3]] if keywords else []
-                if conditions:
-                    gen_stmt = select(Symbol, FileRecord).join(FileRecord, Symbol.file_id == FileRecord.id)
-                    if version_id:
-                        gen_stmt = gen_stmt.where(Symbol.repository_version_id == version_id)
-                    gen_stmt = gen_stmt.where(or_(*conditions)).limit(5)
-
-                    matches = list((await self.session.execute(gen_stmt)).all())
-                    if matches:
-                        answer += "• **Matching AST Symbol & File Definitions**:\n"
-                        for sym, f_rec in matches:
-                            st_val = sym.symbol_type.value if hasattr(sym.symbol_type, 'value') else str(sym.symbol_type)
-                            answer += f"  - **`{sym.name}`** ({st_val}) in `{f_rec.path}` (lines {sym.start_line}-{sym.end_line})\n"
-                            citations.append({
-                                "id": str(sym.id),
-                                "sourcePath": f_rec.path,
-                                "lineNumber": sym.start_line,
-                                "content": f"Symbol {sym.name}"
-                            })
-                    else:
-                        answer += "• Processed against indexed AST graph. High component modularity detected.\n"
+                matches = (
+                    select(Symbol, FileRecord)
+                    .join(FileRecord, Symbol.file_id == FileRecord.id)
+                    .where(Symbol.repository_version_id == version_id,
+                           FileRecord.repository_version_id == version_id)
+                )
+                if any(w in {"api", "apis", "endpoint", "endpoints", "routes"} for w in words):
+                    matches = matches.where(Symbol.id.in_(
+                        select(ApiEndpoint.handler_symbol_id)
+                        .where(ApiEndpoint.repository_version_id == version_id)
+                    ))
+                    heading = "Indexed API handlers"
                 else:
-                    answer += "• Scanned repository dependency tree and active service handlers.\n"
-
-        except Exception as ex:
-            logger.warning("Error in AST reasoning generator", error=str(ex))
-            answer = f"Analyzed repository architecture for: **\"{query}\"**.\n\nGraph index active."
+                    ignored = {"show", "what", "where", "which", "does", "this", "that", "with",
+                               "from", "about", "repository", "codebase", "explain", "list", "the"}
+                    terms = [w for w in words if len(w) > 2 and w not in ignored][:6]
+                    if any(w.startswith(("auth", "login", "security")) for w in words):
+                        terms.extend(["auth", "login", "token", "user"])
+                    if any(w in {"db", "schema", "database", "models", "tables"} for w in words):
+                        terms.extend(["model", "schema", "database"])
+                    if terms:
+                        matches = matches.where(or_(*(
+                            field.icontains(term, autoescape=True)
+                            for term in set(terms) for field in (Symbol.name, FileRecord.path)
+                        )))
+                    else:
+                        matches = matches.where(false())
+                    heading = "Matching indexed symbols"
+                ordered = matches.order_by(FileRecord.path, Symbol.start_line, Symbol.id).limit(6)
+                for symbol, file in await self.session.execute(ordered):
+                    lines.append(
+                        f"- {symbol.qualified_name} in {file.path} "
+                        f"(lines {symbol.start_line}-{symbol.end_line})"
+                    )
+                    citations.append({
+                        "id": str(symbol.id), "sourcePath": file.path,
+                        "lineNumber": symbol.start_line,
+                        "content": symbol.signature or symbol.qualified_name,
+                    })
+            answer = heading + "\n" + ("\n".join(lines) if lines else "No matches in this snapshot.")
+        except Exception as exc:
+            logger.warning("Indexed lookup failed", error=str(exc))
+            answer = "Could not read this repository's index. Please retry."
+            citations = []
 
         return FinalResponse(
             answer=answer,
-            confidence=0.95 if citations else 0.65,
+            confidence=0.95 if citations else 0.0,
             citations=citations,
-            metadata={"ast_reasoning": True, "latency_ms": 12}
+            metadata={
+                "ast_reasoning": True,
+                "repository_version_id": str(version_id),
+                "latency_ms": round((perf_counter() - start) * 1000),
+            },
         )
+
+    @staticmethod
+    def _no_index() -> FinalResponse:
+        return FinalResponse(
+            answer="No published index is available for this repository. Check its indexing history.",
+            confidence=0.0,
+            citations=[],
+            metadata={"repository_version_id": None},
+        )
+
 
 def get_ai_service(db: AsyncSession = Depends(get_db)) -> AIService:
     return AIService(session=db)

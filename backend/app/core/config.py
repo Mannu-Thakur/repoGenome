@@ -1,17 +1,21 @@
-from pydantic import AnyUrl, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Literal, Any
 import os
 
-class DatabaseSettings(BaseSettings):
+class DotenvSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+
+class DatabaseSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='DB_')
-    url: str = ''
+    url: str = Field(default='', validation_alias=AliasChoices('DATABASE_URL', 'DB_URL', 'url'))
     pool_size: int = 20
     max_overflow: int = 10
     pool_timeout: float = 30.0
     pool_recycle: int = 3600
 
-class RedisSettings(BaseSettings):
+class RedisSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='REDIS_')
     url: str = ''
     max_connections: int = 50
@@ -19,7 +23,7 @@ class RedisSettings(BaseSettings):
     socket_connect_timeout: float = 5.0
     retry_on_timeout: bool = True
 
-class Neo4jSettings(BaseSettings):
+class Neo4jSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='NEO4J_')
     uri: str = 'bolt://localhost:7687'
     username: str = 'neo4j'
@@ -27,7 +31,7 @@ class Neo4jSettings(BaseSettings):
     max_connection_pool_size: int = 50
     connection_timeout: float = 30.0
 
-class GitHubSettings(BaseSettings):
+class GitHubSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='GITHUB_')
     app_id: str | None = None
     app_private_key_path: str | None = None
@@ -43,7 +47,7 @@ class GitHubSettings(BaseSettings):
                 return f.read()
         return None
 
-class LLMSettings(BaseSettings):
+class LLMSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='LLM_')
     provider: Literal['openai', 'anthropic', 'groq'] = 'openai'
     model: str = 'gpt-4o'
@@ -54,7 +58,7 @@ class LLMSettings(BaseSettings):
     max_retries: int = 3
     context_token_limit: int = 100000
 
-class EmbeddingSettings(BaseSettings):
+class EmbeddingSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='EMBEDDING_')
     provider: Literal['openai', 'huggingface'] = 'openai'
     model: str = 'text-embedding-3-small'
@@ -62,7 +66,7 @@ class EmbeddingSettings(BaseSettings):
     dimension: int = 1536
     batch_size: int = 100
 
-class SecuritySettings(BaseSettings):
+class SecuritySettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='')
     secret_key: str = 'super-secret-key-change-me'
     jwt_secret_key: str = 'jwt-secret-key-change-me'
@@ -89,22 +93,24 @@ class SecuritySettings(BaseSettings):
             return [item.strip() for item in v.split(',') if item.strip()]
         return v if isinstance(v, list) else []
 
-class OTELSettings(BaseSettings):
+class OTELSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='OTEL_')
     endpoint: str = 'http://localhost:4317'
     service_name: str = 'repogenome-api'
     enabled: bool = True
 
-class WorkerSettings(BaseSettings):
+class WorkerSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='')
     workspace_root: str = '/tmp/repogenome-workspaces'
     max_workspace_size_gb: float = 10.0
     max_repo_size_mb: int = 2000
-    shallow_clone_depth: int = 1
+    max_source_files: int = 50_000
+    max_source_size_mb: int = 256
+    shallow_clone_depth: int = 100
     max_concurrent_index_jobs: int = 10
     celery_worker_concurrency: int = 4
 
-class RateLimitSettings(BaseSettings):
+class RateLimitSettings(DotenvSettings):
     model_config = SettingsConfigDict(env_prefix='RATE_LIMIT_')
     login: str = '10/minute'
     api: str = '200/minute'
@@ -124,38 +130,20 @@ class Settings(BaseSettings):
     log_level: str = 'INFO'
     log_format: Literal['json', 'console'] = 'json'
 
-    database: DatabaseSettings = DatabaseSettings()
-    redis: RedisSettings = RedisSettings()
-    neo4j: Neo4jSettings = Neo4jSettings()
-    github: GitHubSettings = GitHubSettings()
-    llm: LLMSettings = LLMSettings()
-    embedding: EmbeddingSettings = EmbeddingSettings()
-    security: SecuritySettings = SecuritySettings()
-    otel: OTELSettings = OTELSettings()
-    workers: WorkerSettings = WorkerSettings()
-    rate_limits: RateLimitSettings = RateLimitSettings()
-
-    @model_validator(mode='before')
-    @classmethod
-    def load_env_urls(cls, values: Any) -> Any:
-        if isinstance(values, dict):
-            db_url = os.environ.get('DATABASE_URL')
-            if db_url:
-                db_settings = values.get('database', {})
-                if isinstance(db_settings, dict):
-                    db_settings['url'] = db_url
-                    values['database'] = db_settings
-            redis_url = os.environ.get('REDIS_URL')
-            if redis_url:
-                redis_settings = values.get('redis', {})
-                if isinstance(redis_settings, dict):
-                    redis_settings['url'] = redis_url
-                    values['redis'] = redis_settings
-        return values
+    database: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    redis: RedisSettings = Field(default_factory=RedisSettings)
+    neo4j: Neo4jSettings = Field(default_factory=Neo4jSettings)
+    github: GitHubSettings = Field(default_factory=GitHubSettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
+    security: SecuritySettings = Field(default_factory=SecuritySettings)
+    otel: OTELSettings = Field(default_factory=OTELSettings)
+    workers: WorkerSettings = Field(default_factory=WorkerSettings)
+    rate_limits: RateLimitSettings = Field(default_factory=RateLimitSettings)
 
     def validate_production_secrets(self) -> None:
         """Raise ConfigurationError if insecure default secrets are active in production."""
-        if self.app_env != "production":
+        if self.app_env == "development":
             return
         from app.core.exceptions import ConfigurationError
 

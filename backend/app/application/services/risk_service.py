@@ -98,7 +98,7 @@ class RiskService:
     async def get_risk_summary(self, repository_id: uuid.UUID) -> Dict[str, Any]:
         logger.info("Getting risk summary", repository_id=str(repository_id))
         if not self.session:
-            return {"risk_score": 0, "total_findings": 0, "findings_by_severity": {}}
+            return {"risk_score": 0, "total_findings": 0, "findings_by_severity": {}, "findings_by_type": {}}
 
         version_stmt = (
             select(RepositoryVersion.id)
@@ -109,7 +109,7 @@ class RiskService:
         v_result = await self.session.execute(version_stmt)
         version_id = v_result.scalars().first()
         if not version_id:
-            return {"risk_score": 0, "total_findings": 0, "findings_by_severity": {}}
+            return {"risk_score": 0, "total_findings": 0, "findings_by_severity": {}, "findings_by_type": {}}
 
         repo = RiskRepository(self.session)
         summary_counts = await repo.get_summary(version_id)
@@ -123,4 +123,5 @@ class RiskService:
             "risk_score": risk_score,
             "total_findings": total_risks,
             "findings_by_severity": summary_counts,
+            "findings_by_type": await repo.count_by_type(version_id),
         }

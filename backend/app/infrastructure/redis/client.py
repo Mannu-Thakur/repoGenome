@@ -1,8 +1,10 @@
 from typing import Any
 try:
-    import redis.asyncio as aioredis
+    import redis.asyncio as redis_async
 except ImportError:
     aioredis = None
+else:
+    aioredis = redis_async
 
 from app.core.config import settings
 

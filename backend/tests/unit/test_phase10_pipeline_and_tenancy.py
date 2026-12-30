@@ -30,7 +30,7 @@ from app.infrastructure.postgres.base import Base
 from app.infrastructure.postgres.session import get_db
 from app.main import app
 from app.workers.pipelines.index_pipeline import IndexPipeline
-from app.workers.pipelines.stages.base_stage import PipelineContext
+from app.workers.pipelines.stages.base_stage import PipelineContext, StageResult
 from app.workers.pipelines.stages.risk_analysis import RiskAnalysisStage
 from app.workers.pipelines.stages.symbol_extraction import SymbolExtractionStage
 from app.workers.pipelines.state_machine import JobStateMachine
@@ -207,6 +207,47 @@ def test_pipeline_runner_creates_fresh_versions_and_metrics_use_latest_version(t
             assert metrics["symbols"] == 1
             j2 = (await session.execute(select(IndexJob).where(IndexJob.id == job2.id))).scalar_one()
             assert j2.status == JobStatus.COMPLETED
+            assert j2.started_at is not None
+            assert j2.files_total == j2.files_processed == 1
+            assert metrics["last_indexed_at"].endswith("+00:00")
+            failed_job = IndexJob(
+                id=uuid.uuid4(), repository_id=repo_id, job_type=JobType.FULL,
+                trigger=JobTrigger.MANUAL, commit_sha="v3", status=JobStatus.QUEUED,
+            )
+            session.add(failed_job)
+            await session.commit()
+            with patch(
+                "app.application.services.pipeline_runner._try_get_neo4j_driver",
+                new=AsyncMock(return_value=None),
+            ):
+                failed = await run_index_pipeline_for_job(
+                    failed_job.id, repo_id, session_factory=session_factory
+                )
+            assert failed is None
+            await session.refresh(failed_job)
+            assert failed_job.status == JobStatus.FAILED
+
+            # Fail after symbol rows have already been committed by progress updates.
+            late_job = IndexJob(
+                id=uuid.uuid4(), repository_id=repo_id, job_type=JobType.FULL,
+                trigger=JobTrigger.MANUAL, commit_sha="v4", status=JobStatus.QUEUED,
+            )
+            session.add(late_job)
+            await session.commit()
+            with patch(
+                "app.application.services.pipeline_runner._try_get_neo4j_driver",
+                new=AsyncMock(return_value=None),
+            ), patch.object(
+                RiskAnalysisStage, "execute", new=AsyncMock(return_value=StageResult(False, "late failure")),
+            ):
+                assert await run_index_pipeline_for_job(
+                    late_job.id, repo_id, workspace_path=str(workspace), session_factory=session_factory
+                ) is None
+            await session.refresh(late_job)
+            assert late_job.status == JobStatus.FAILED
+            assert (await RepositoryService(session).get_repository_metrics(repo_id))["files"] == 1
+            versions = (await session.execute(select(RepositoryVersion.id))).scalars().all()
+            assert set(versions) == {v1, v2}
             files = list((await session.execute(select(FileRecord))).scalars().all())
             assert len(files) == 2  # persisted across 2 versions, metrics count latest only
         await engine.dispose()

@@ -145,7 +145,7 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
       {/* Footer Action */}
       <div style={{ padding: 14, borderTop: '1px solid var(--glass-border)', background: 'rgba(8, 12, 24, 0.4)' }}>
         <button
-          onClick={() => onRunImpact(node.name || node.label || node.id)}
+          onClick={() => onRunImpact(node.id)}
           className="btn-primary"
           style={{ width: '100%', justifyContent: 'center', fontSize: 13, padding: '9px 16px' }}
         >

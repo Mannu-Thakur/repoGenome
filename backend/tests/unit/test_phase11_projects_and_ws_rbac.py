@@ -120,6 +120,16 @@ def test_projects_crud_upload_scoping_and_websocket_rbac(
 
         asyncio.run(_seed_repo())
 
+        # Signing out must not expose a project via the development guest workspace.
+        guest_list = client.get("/api/v1/repositories")
+        assert guest_list.status_code == 200
+        assert str(repo_a) not in {r["id"] for r in guest_list.json()}
+        assert client.get(f"/api/v1/repositories/{repo_a}").status_code == 401
+        with pytest.raises(WebSocketDisconnect) as guest:
+            with client.websocket_connect(f"/api/v1/ws/repositories/{repo_a}"):
+                pass
+        assert guest.value.code == 4003
+
         # WebSocket tenant checks
         with pytest.raises(WebSocketDisconnect) as exc_deact:
             with client.websocket_connect(f"/api/v1/ws/repositories/{repo_a}?token={tok_inactive}"):

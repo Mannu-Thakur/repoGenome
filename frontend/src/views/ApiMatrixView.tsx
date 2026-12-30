@@ -2,35 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { Search, Download, Database, Server, Zap } from 'lucide-react';
 import useAppStore from '../store/useAppStore';
 import { getDependencies } from '../api/graph';
-import { listRepositories } from '../api/repos';
 import { escapeCsvCell } from '../utils/csv';
 
 const ApiMatrixView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const activeRepository = useAppStore((state) => state.activeRepository);
-  const setActiveRepository = useAppStore((state) => state.setActiveRepository);
-  const setRepositories = useAppStore((state) => state.setRepositories);
 
   const [rows, setRows] = useState<any[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState(Boolean(activeRepository));
+  const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
-    if (!activeRepository) {
-      listRepositories()
-        .then((repos) => {
-          if (Array.isArray(repos) && repos.length > 0) {
-            setRepositories(repos);
-            setActiveRepository(repos[0]);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [activeRepository, setActiveRepository, setRepositories]);
 
   useEffect(() => {
     let isMounted = true;
     if (!activeRepository?.id) return;
     
+    setLoadError('');
     setLoading(true);
     getDependencies(activeRepository.id)
       .then((data: any) => {
@@ -39,6 +26,7 @@ const ApiMatrixView: React.FC = () => {
             method: d.method || 'UNKNOWN',
             path: d.path || d.target || '',
             handler: d.handler || d.symbol || '',
+            handlerId: d.handler_symbol_id || null,
             services: Array.isArray(d.services) ? d.services : [],
             tables: Array.isArray(d.tables) ? d.tables : [],
             events: Array.isArray(d.events) ? d.events : []
@@ -46,7 +34,9 @@ const ApiMatrixView: React.FC = () => {
           setRows(mapped);
         }
       })
-      .catch(() => {})
+      .catch(error => {
+        if (isMounted) setLoadError(error?.message || 'Failed to load API dependencies.');
+      })
       .finally(() => {
         if (isMounted) setLoading(false);
       });
@@ -62,6 +52,8 @@ const ApiMatrixView: React.FC = () => {
     const servicesArr = Array.isArray(row.services) ? row.services : [];
     const tablesArr = Array.isArray(row.tables) ? row.tables : [];
     return (
+      row.method.toLowerCase().includes(q) ||
+      row.events.some((event: string) => event.toLowerCase().includes(q)) ||
       pathStr.includes(q) ||
       handlerStr.includes(q) ||
       servicesArr.some((s: string) => (s || '').toLowerCase().includes(q)) ||
@@ -118,7 +110,7 @@ const ApiMatrixView: React.FC = () => {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn-primary" onClick={handleExportCSV}>
+          <button className="btn-primary" onClick={handleExportCSV} disabled={!filteredRows.length}>
             <Download style={{ width: 14, height: 14 }} />
             Export CSV
           </button>
@@ -177,7 +169,8 @@ const ApiMatrixView: React.FC = () => {
               {filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
-                    {loading ? 'Analyzing API dependency matrix...' : 'No matching API or database dependencies mapped.'}
+                    {!activeRepository ? 'Select a repository to view API dependencies.' :
+                      loading ? 'Analyzing API dependency matrix...' : loadError || 'No matching API or database dependencies mapped.'}
                   </td>
                 </tr>
               ) : (
@@ -196,7 +189,7 @@ const ApiMatrixView: React.FC = () => {
                     <td>
                       <button
                         onClick={() => {
-                          useAppStore.getState().setSelectedImpactTarget(row.handler);
+                          useAppStore.getState().setSelectedImpactTarget(row.handlerId || (row.path ? row.method + ' ' + row.path : row.handler));
                           useAppStore.getState().setActiveTab('impact-analysis');
                         }}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0 }}

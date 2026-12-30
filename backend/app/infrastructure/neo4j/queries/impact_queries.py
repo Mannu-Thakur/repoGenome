@@ -1,8 +1,13 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver
+
 from app.infrastructure.neo4j.queries.dependency_queries import _clamp_depth, _sanitize_rel_pattern
 
 
 class ImpactQueries:
-    def __init__(self, driver):
+    def __init__(self, driver: "AsyncDriver") -> None:
         self.driver = driver
         
     async def traverse_impact(
@@ -10,7 +15,7 @@ class ImpactQueries:
         root_id: str,
         max_depth: int,
         rel_types: list[str],
-    ) -> list[dict]:
+    ) -> list[dict[str, object]]:
         rel_pattern = _sanitize_rel_pattern(rel_types, default="CALLS")
         safe_depth = _clamp_depth(max_depth, 1, 10)
         async with self.driver.session() as session:
@@ -31,7 +36,7 @@ class ImpactQueries:
                 "rel_path": r["rel_path"],
             } async for r in result]
 
-    async def find_affected_tests(self, symbol_ids: list[str]) -> list[dict]:
+    async def find_affected_tests(self, symbol_ids: list[str]) -> list[dict[str, object]]:
         async with self.driver.session() as session:
             result = await session.run("""
                 UNWIND $symbol_ids AS sid
@@ -40,7 +45,7 @@ class ImpactQueries:
             """, {"symbol_ids": symbol_ids})
             return [dict(r) async for r in result]
 
-    async def find_affected_apis(self, symbol_ids: list[str]) -> list[dict]:
+    async def find_affected_apis(self, symbol_ids: list[str]) -> list[dict[str, object]]:
         async with self.driver.session() as session:
             result = await session.run("""
                 UNWIND $symbol_ids AS sid

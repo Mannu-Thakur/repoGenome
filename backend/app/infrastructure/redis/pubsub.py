@@ -1,6 +1,6 @@
 import asyncio
 import json
-from typing import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 import structlog
 from app.infrastructure.redis.client import get_redis_client
 
@@ -15,7 +15,7 @@ class RepositoryEventPublisher:
         repository_id: str,
         job_id: str,
         event_type: str,
-        data: dict,
+        data: Mapping[str, object],
     ) -> None:
         client = get_redis_client()
         if client is None:
@@ -32,7 +32,7 @@ class RepositoryEventPublisher:
         self,
         channel: str,
         connect_timeout: float = 0.5,
-    ) -> AsyncIterator[dict]:
+    ) -> AsyncIterator[dict[str, object]]:
         """Yield decoded JSON events from a Redis Pub/Sub channel until cancelled."""
         client = get_redis_client()
         if client is None:

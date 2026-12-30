@@ -1,7 +1,12 @@
+from typing import TYPE_CHECKING
 import uuid
 from sqlalchemy import String, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.infrastructure.postgres.base import Base, UUIDMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.domain.models import Organization, Repository
+
 
 class Project(Base, UUIDMixin, TimestampMixin):
     __tablename__ = 'projects'

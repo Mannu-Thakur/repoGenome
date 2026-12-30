@@ -49,7 +49,7 @@ class IndexJobRepository(BaseRepository[IndexJob]):
         if new_status not in allowed and new_status != job.status:
             raise ConflictError(f"Cannot transition job from {job.status} to {new_status}")
 
-        values_to_update = {"status": new_status}
+        values_to_update: dict[str, JobStatus | datetime] = {"status": new_status}
         if new_status in [JobStatus.CLONING, JobStatus.PARSING, JobStatus.ANALYZING] and job.started_at is None:
             values_to_update["started_at"] = datetime.now(timezone.utc)
         elif new_status in [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED]:

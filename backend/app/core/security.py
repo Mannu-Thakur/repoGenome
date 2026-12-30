@@ -8,9 +8,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from jose import jwt, JWTError
 try:
-    import bcrypt as _bcrypt
+    import bcrypt
 except ImportError:
     _bcrypt = None
+else:
+    _bcrypt = bcrypt
 try:
     from passlib.context import CryptContext
     pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -39,7 +41,7 @@ def create_access_token(subject: str, expires_delta: timedelta | None = None) ->
         "type": "access",
         "jti": secrets.token_urlsafe(16)
     }
-    encoded_jwt = jwt.encode(to_encode, settings.security.jwt_secret_key, algorithm=settings.security.jwt_algorithm)
+    encoded_jwt: str = jwt.encode(to_encode, settings.security.jwt_secret_key, algorithm=settings.security.jwt_algorithm)
     return encoded_jwt
 
 def create_refresh_token(subject: str) -> str:
@@ -50,7 +52,7 @@ def create_refresh_token(subject: str) -> str:
         "type": "refresh",
         "jti": secrets.token_urlsafe(16)
     }
-    encoded_jwt = jwt.encode(to_encode, settings.security.jwt_secret_key, algorithm=settings.security.jwt_algorithm)
+    encoded_jwt: str = jwt.encode(to_encode, settings.security.jwt_secret_key, algorithm=settings.security.jwt_algorithm)
     return encoded_jwt
 
 def verify_token(token: str) -> TokenPayload:
@@ -70,10 +72,12 @@ def verify_token(token: str) -> TokenPayload:
 def hash_password(plain: str) -> str:
     plain_bytes = plain.encode("utf-8")
     if _bcrypt is not None and len(plain_bytes) <= 72:
-        return _bcrypt.hashpw(plain_bytes, _bcrypt.gensalt()).decode("utf-8")
+        digest: bytes = _bcrypt.hashpw(plain_bytes, _bcrypt.gensalt())
+        return digest.decode("utf-8")
     if pwd_context is not None and len(plain_bytes) <= 72:
         try:
-            return pwd_context.hash(plain)
+            hashed: str = pwd_context.hash(plain)
+            return hashed
         except Exception:
             pass
     salt = secrets.token_bytes(16)
@@ -83,19 +87,26 @@ def hash_password(plain: str) -> str:
 def verify_password(plain: str, hashed: str) -> bool:
     parts = hashed.split("$")
     if len(parts) == 3 and parts[0] == "pbkdf2_sha256":
-        salt = bytes.fromhex(parts[1])
-        expected_key = parts[2]
-        key = hashlib.pbkdf2_hmac("sha256", plain.encode("utf-8"), salt, 100000)
-        return secrets.compare_digest(key.hex(), expected_key)
-    plain_bytes = plain.encode("utf-8")
-    if _bcrypt is not None and hashed.startswith(("$2a$", "$2b$", "$2y$")) and len(plain_bytes) <= 72:
         try:
-            return _bcrypt.checkpw(plain_bytes, hashed.encode("utf-8"))
+            salt = bytes.fromhex(parts[1])
+            expected_key = bytes.fromhex(parts[2])
+        except ValueError:
+            return False
+        if len(salt) != 16 or len(expected_key) != 32:
+            return False
+        key = hashlib.pbkdf2_hmac("sha256", plain.encode("utf-8"), salt, 100000)
+        return secrets.compare_digest(key, expected_key)
+    plain_bytes = plain.encode("utf-8")
+    if len(plain_bytes) > 72 and hashed.startswith(("$2a$", "$2b$", "$2y$")):
+        return False
+    if _bcrypt is not None and hashed.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            return bool(_bcrypt.checkpw(plain_bytes, hashed.encode("utf-8")))
         except Exception:
             return False
     if pwd_context is not None:
         try:
-            return pwd_context.verify(plain, hashed)
+            return bool(pwd_context.verify(plain, hashed))
         except Exception:
             return False
     return False
@@ -114,12 +125,12 @@ _ALWAYS_BLOCKED_NETWORKS = (
 )
 
 
-def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, blocked_networks: list) -> None:
+def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, blocked_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network]) -> None:
     candidates = [ip]
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         candidates.append(ip.ipv4_mapped)
     for candidate in candidates:
-        if candidate.is_loopback or candidate.is_link_local or candidate.is_multicast or candidate.is_unspecified:
+        if not candidate.is_global or candidate.is_loopback or candidate.is_link_local or candidate.is_multicast or candidate.is_unspecified:
             raise SSRFProtectionError(f"IP {ip} is in a blocked range")
         for blocked in blocked_networks:
             if candidate in blocked:
@@ -128,7 +139,7 @@ def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, blocked
 
 def validate_repository_url(url: str) -> str:
     parsed = urlparse(url)
-    if parsed.scheme not in ('https', 'git'):
+    if parsed.scheme != 'https' or parsed.username is not None or parsed.query or parsed.fragment or parsed.port not in (443, None):
         raise SSRFProtectionError(f"Blocked scheme: {parsed.scheme}")
     hostname = parsed.hostname
     if not hostname:
@@ -144,6 +155,8 @@ def validate_repository_url(url: str) -> str:
         *_ALWAYS_BLOCKED_NETWORKS,
     ]
 
+    if not addr_info:
+        raise SSRFProtectionError("Cannot resolve hostname")
     for info in addr_info:
         raw_ip = info[4][0].split("%", 1)[0]
         ip = ipaddress.ip_address(raw_ip)
@@ -162,6 +175,20 @@ def validate_archive_member(member_path: str, extraction_root: str) -> None:
         or (len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha())
     ):
         raise ArchiveSecurityError("Invalid path traversal detected")
+
+    parts = normalized.removesuffix("/").split("/")
+    reserved = {"aux", "con", "nul", "prn"} | {
+        f"{device}{i}" for device in ("com", "lpt") for i in range(1, 10)
+    }
+    if len(parts) > 64 or len(normalized.encode("utf8")) > 1024:
+        raise ArchiveSecurityError("Archive path exceeds supported depth or length")
+    for part in parts:
+        if (
+            not part or part.endswith((" ", ".")) or ":" in part
+            or part.casefold() == ".git" or part.split(".")[0].casefold() in reserved
+            or any(ord(char) < 32 for char in part)
+        ):
+            raise ArchiveSecurityError("Archive member has an unsupported path")
 
     target_path = os.path.abspath(os.path.join(extraction_root, member_path))
     base_path = os.path.abspath(extraction_root)

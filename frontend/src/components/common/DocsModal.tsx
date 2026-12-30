@@ -13,6 +13,7 @@ interface DocsModalProps {
 
 interface TelemetryData {
   status: string;
+  databaseEngine?: string;
   dependencies: {
     postgres: { status: string; latency_ms: number };
     neo4j: { status: string; latency_ms: number };
@@ -56,14 +57,15 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
 
       if (healthRes) {
         setTelemetry({
-          status: healthRes.status || 'ok',
+          status: healthRes.status || 'unknown',
+          databaseEngine: healthRes.database_engine,
           dependencies: healthRes.dependencies || {
             postgres: { status: 'unknown', latency_ms: 0 },
             neo4j: { status: 'unknown', latency_ms: 0 },
             redis: { status: 'unknown', latency_ms: 0 }
           },
-          version: versionRes?.version || healthRes.version || '1.0.0',
-          repoCount: Array.isArray(repoRes) ? repoRes.length : 0
+          version: versionRes?.version || healthRes.version || 'Unknown',
+          repoCount: Array.isArray(repoRes) ? repoRes.length : undefined
         });
       } else {
         setTelemetryError('Unable to reach backend health endpoint');
@@ -98,9 +100,7 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
       if (envWsUrl) {
         wsUrl = `${envWsUrl}/api/v1/ws/live${tokenParam}`;
       } else {
-        const isDevPort = ['5173', '5174', '3000', '4173'].includes(window.location.port);
-        const host = isDevPort ? `${window.location.hostname}:8000` : window.location.host;
-        wsUrl = `${protocol}//${host}/api/v1/ws/live${tokenParam}`;
+        wsUrl = `${protocol}//${window.location.host}/api/v1/ws/live${tokenParam}`;
       }
 
       setWsStatus('connecting');
@@ -657,7 +657,7 @@ export const DocsModal: React.FC<DocsModalProps> = ({ isOpen, onClose }) => {
 
                     {/* Meter 2 */}
                     <div className="skeuo-slot" style={{ padding: 16 }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 8, fontWeight: 600 }}>PostgreSQL Relational DB</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 8, fontWeight: 600 }}>{telemetry?.databaseEngine === 'sqlite' ? 'SQLite (local)' : telemetry?.databaseEngine === 'postgresql' ? 'PostgreSQL' : 'Database'}</div>
                       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <Database style={{ width: 15, height: 15, color: '#38bdf8' }} />

@@ -1,18 +1,16 @@
 import React, { useState, useEffect } from 'react';
+import { searchSymbols } from '../api/symbols';
 import ImpactAnalyzer from '../components/impact/ImpactAnalyzer';
 import ImpactTree, { ImpactNode } from '../components/impact/ImpactTree';
 import TestImpactList from '../components/impact/TestImpactList';
 import useAppStore from '../store/useAppStore';
 import { runImpactAnalysis } from '../api/impact';
-import { listRepositories } from '../api/repos';
 import { escapeCsvCell } from '../utils/csv';
 import { ImpactResult } from '../types/impact';
 import { Activity, Layers, Sliders, TestTube2, ShieldAlert, ShieldCheck, Download } from 'lucide-react';
 
 const ImpactAnalysisView: React.FC = () => {
   const activeRepository = useAppStore((state) => state.activeRepository);
-  const setActiveRepository = useAppStore((state) => state.setActiveRepository);
-  const setRepositories = useAppStore((state) => state.setRepositories);
   const selectedImpactTarget = useAppStore((state) => state.selectedImpactTarget);
   const setSelectedImpactTarget = useAppStore((state) => state.setSelectedImpactTarget);
 
@@ -21,6 +19,26 @@ const ImpactAnalysisView: React.FC = () => {
   const [hasAnalyzed, setHasAnalyzed] = useState<boolean>(false);
   const [targetSymbol, setTargetSymbol] = useState<string>('');
   const [depthHops, setDepthHops] = useState<number>(3);
+
+  const requestId = React.useRef(0);
+  const [error, setError] = useState('');
+  const [sampleTargets, setSampleTargets] = useState<string[]>([]);
+
+  useEffect(() => {
+    let current = true;
+    setSampleTargets([]);
+    setAnalysisResult(null);
+    setHasAnalyzed(false);
+    setIsAnalyzing(false);
+    setError('');
+    if (activeRepository?.id) {
+      searchSymbols(activeRepository.id).then(items => {
+        const names = items.map(item => item.qualified_name || item.name).filter(name => name && name.length <= 500);
+        if (current) setSampleTargets([...new Set(names)].slice(0, 5));
+      }).catch(() => {});
+    }
+    return () => { current = false; requestId.current++; };
+  }, [activeRepository?.id]);
 
   const handleExportCSV = () => {
     if (affectedComponents.length === 0 && affectedTests.length === 0) return;
@@ -59,24 +77,16 @@ const ImpactAnalysisView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  useEffect(() => {
-    if (!activeRepository) {
-      listRepositories()
-        .then((repos) => {
-          if (Array.isArray(repos) && repos.length > 0) {
-            setRepositories(repos);
-            setActiveRepository(repos[0]);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [activeRepository, setActiveRepository, setRepositories]);
 
   const handleAnalyze = async (target: string, depth: number) => {
     if (!activeRepository?.id) return;
     const queryTarget = target || selectedImpactTarget || '';
     if (!queryTarget.trim()) return;
 
+    const request = ++requestId.current;
+    setError('');
+    setAnalysisResult(null);
+    setHasAnalyzed(false);
     setIsAnalyzing(true);
     setTargetSymbol(queryTarget);
     setDepthHops(depth);
@@ -88,24 +98,14 @@ const ImpactAnalysisView: React.FC = () => {
         depth: depth
       });
 
-      if (res) {
-        setAnalysisResult(res);
-        setHasAnalyzed(true);
-      }
-    } catch {
-      // Create clean empty result on failure
-      setAnalysisResult({
-        target: queryTarget,
-        score: 0,
-        risk_level: 'NONE',
-        affected_components: [],
-        affected_tests: [],
-        found_target: false,
-        summary: `Error analyzing blast radius for '${queryTarget}'.`
-      });
+      if (request !== requestId.current) return;
+      if (!res) throw new Error('Empty response');
+      setAnalysisResult(res);
       setHasAnalyzed(true);
+    } catch {
+      if (request === requestId.current) setError('Impact analysis failed. Please retry.');
     } finally {
-      setIsAnalyzing(false);
+      if (request === requestId.current) setIsAnalyzing(false);
     }
   };
 
@@ -122,6 +122,7 @@ const ImpactAnalysisView: React.FC = () => {
   };
 
   const affectedComponents: ImpactNode[] = (analysisResult?.affected_components as any) || (analysisResult?.affectedComponents as any) || [];
+  const affectedCount = analysisResult?.affected_symbols_count ?? affectedComponents.length;
   const affectedTests = (analysisResult?.affected_tests as any) || (analysisResult?.testImpact as any) || [];
   const scoreVal = typeof (analysisResult as any)?.score_percentage === 'number'
     ? Math.round((analysisResult as any).score_percentage)
@@ -164,18 +165,19 @@ const ImpactAnalysisView: React.FC = () => {
             }}
           >
             <Download style={{ width: 14, height: 14 }} />
-            Export CSV
+            Export visible CSV
           </button>
         )}
       </div>
 
       {/* 1. Hero Control Deck Card */}
       <div className="prize-glass-panel" style={{ padding: '22px 26px' }}>
-        <ImpactAnalyzer onAnalyze={handleAnalyze} isAnalyzing={isAnalyzing} />
+        {error && <p role="alert">{error}</p>}
+        <ImpactAnalyzer sampleTargets={sampleTargets} onAnalyze={handleAnalyze} isAnalyzing={isAnalyzing} />
       </div>
 
       {/* 2. Executive Key Metrics Summary Row (4 Stat Cards) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 18 }}>
+      <div className="stats-grid" style={{ gap: 18, marginBottom: 0 }}>
         {/* Metric 1: Blast Radius Score */}
         <div className="prize-glass-panel" style={{ padding: '18px 22px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
@@ -200,11 +202,11 @@ const ImpactAnalysisView: React.FC = () => {
               <span style={{ fontWeight: 600 }}>Affected Nodes</span>
             </div>
             <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>
-              {hasAnalyzed ? affectedComponents.length : '0'}
+              {hasAnalyzed ? affectedCount : '0'}
             </div>
           </div>
           <span className="prize-badge">
-            {hasAnalyzed ? `${affectedComponents.length} symbols` : 'Ready'}
+            {hasAnalyzed ? `${affectedCount} symbols` : 'Ready'}
           </span>
         </div>
 
@@ -242,11 +244,12 @@ const ImpactAnalysisView: React.FC = () => {
       </div>
 
       {/* 3. Main Workspace Split: Left (ImpactTree 7 cols) & Right (Test Suite & Narrative 5 cols) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 20, alignItems: 'stretch' }}>
+      <div className="responsive-grid-12" style={{ marginBottom: 0, gap: 20, alignItems: 'stretch' }}>
         {/* Left Column: Affected Graph Components (Tree View) */}
         <div style={{ gridColumn: 'span 7' }}>
           <div className="prize-glass-panel" style={{ padding: 24, height: '100%', minHeight: 460 }}>
             <ImpactTree
+              sampleTargets={sampleTargets}
               data={affectedComponents}
               targetSymbol={targetSymbol || selectedImpactTarget || ''}
               hasAnalyzed={hasAnalyzed}
@@ -282,7 +285,7 @@ const ImpactAnalysisView: React.FC = () => {
                 {!hasAnalyzed ? (
                   <span>Select a symbol or endpoint route in the control deck above to compute dependency blast radius.</span>
                 ) : (
-                  analysisResult?.summary || (<span>Modifying <strong>{targetSymbol}</strong> has a <strong>{riskTheme.label}</strong> impacting {affectedComponents.length} downstream components.</span>)
+                  analysisResult?.summary || (<span>Modifying <strong>{targetSymbol}</strong> has a <strong>{riskTheme.label}</strong> impacting {affectedCount} downstream components.</span>)
                 )}
               </div>
             </div>

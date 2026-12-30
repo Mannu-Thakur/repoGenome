@@ -15,7 +15,7 @@ class Workspace:
         self._path = Path(tempfile.mkdtemp(dir=self._root))
         return self._path
     
-    async def __aexit__(self, *_) -> None:
+    async def __aexit__(self, *_: object) -> None:
         if self._path and self._path.exists():
             shutil.rmtree(self._path, ignore_errors=True)
 

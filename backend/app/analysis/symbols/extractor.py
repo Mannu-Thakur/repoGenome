@@ -45,12 +45,14 @@ class SymbolExtractor:
                 calls=[],
             )
 
+        parsed_successfully = False
         try:
             tree = analyzer.parse(source_code, file_path)
             if tree is not None:
                 symbols = analyzer.extract_symbols(tree, source_code, file_path, repo_version_id)
                 imports = analyzer.extract_imports(tree, source_code, file_path)
                 calls = analyzer.extract_calls(tree, source_code, file_path)
+                parsed_successfully = not tree.root_node.has_error
             else:
                 symbols, imports, calls = [], [], []
         except Exception as e:
@@ -66,4 +68,5 @@ class SymbolExtractor:
             symbols=symbols,
             imports=imports,
             calls=calls,
+            parsed_successfully=parsed_successfully,
         )

@@ -1,3 +1,4 @@
+from typing import Any
 import re
 from typing import Dict, List, Optional
 import structlog
@@ -23,7 +24,7 @@ class CitationBuilder:
     def build_citations(
         self,
         answer: str,
-        code_snippets: Optional[List[Dict]] = None,
+        code_snippets: Optional[List[Dict[str, Any]]] = None,
     ) -> List[Citation]:
         logger.info("Building citations from answer")
         snippet_lookup: Dict[tuple[str, int], str] = {}

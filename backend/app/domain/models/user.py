@@ -1,7 +1,12 @@
+from typing import TYPE_CHECKING
 from datetime import datetime
 from sqlalchemy import String, Boolean, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.infrastructure.postgres.base import Base, UUIDMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.domain.models import ApiKey, Membership
+
 
 class User(Base, UUIDMixin, TimestampMixin):
     __tablename__ = 'users'

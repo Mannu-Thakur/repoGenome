@@ -21,7 +21,7 @@ from app.api.v1.ws import ConnectionManager
 from app.core.config import settings
 from app.core.dependencies import get_current_user, require_role
 from app.core.exceptions import AnalysisError, ArchiveSecurityError, AuthenticationError, AuthorizationError, SSRFProtectionError
-from app.core.security import create_refresh_token, hash_password, validate_archive_member, validate_repository_url
+from app.core.security import create_access_token, create_refresh_token, hash_password, validate_archive_member, validate_repository_url
 from app.domain.enums import JobStatus, MemberRole, SourceType, SymbolType
 from app.domain.models import ApiKey, ChatSession, Dependency, IndexJob, Membership, Organization, Repository, RepositorySource, RepositoryVersion, RiskFinding, Symbol, User
 from app.infrastructure.filesystem.archive import SecureArchiveExtractor
@@ -263,7 +263,9 @@ def test_index_pipeline_cleans_cloned_workspace_on_failure(tmp_path: Path):
 
     pipeline = IndexPipeline()
     pipeline.stages = [_PopulateCloneStage(), _FailStage()]
-    with patch("app.workers.pipelines.index_pipeline.JobStateMachine.transition", new=AsyncMock()):
+    with patch("app.workers.pipelines.index_pipeline.JobStateMachine.transition", new=AsyncMock()), patch(
+        "app.infrastructure.git.clone_manager.clone_manager.workspace_root", str(tmp_path)
+    ):
         asyncio.run(pipeline.execute(job_id="cleanup-test"))
     assert not cloned.exists()
 
@@ -312,6 +314,13 @@ def test_webhook_url_matching_and_incremental_execution(tmp_path: Path):
             patch("app.infrastructure.neo4j.driver.get_driver", new=AsyncMock(side_effect=RuntimeError("no neo4j"))),
             patch.object(IncrementalPipeline, "execute", new=AsyncMock()) as mock_exec,
         ):
+            repo = {"html_url": "https://github.com/org/repo", "default_branch": "main"}
+            for event in [
+                {"ref": "refs/tags/v1"},
+                {"ref": "refs/heads/main", "deleted": True},
+                {"ref": "refs/heads/feature"},
+            ]:
+                assert not await run_webhook_incremental({"repository": repo, **event})
             handled = await run_webhook_incremental(
                 {"repository": {"html_url": "https://github.com/org/repo"}, "after": "1234567890", "before": "0000000"}
             )
@@ -501,6 +510,7 @@ def test_rate_limit_parser_and_chat_cross_repo_guard(tmp_path: Path, monkeypatch
         resp = client.post(
             f"/api/v1/chat/sessions/{sid}/messages",
             json={"message": "hello", "repository_id": str(repo_b)},
+            headers={"Authorization": f"Bearer {create_access_token(str(uid))}"},
         )
         assert resp.status_code == 400
         assert client.post(f"/api/v1/chat/sessions/{sid}/messages", json={"message": ""}).status_code == 422

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   User,
   Key,
@@ -16,6 +16,7 @@ import {
 import useAppStore from '../store/useAppStore';
 import {
   AuthUser,
+  CreatedApiKey,
   ApiKeyItem,
   OrganizationItem,
   OrgMemberItem,
@@ -51,7 +52,9 @@ const SettingsView: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [profileName, setProfileName] = useState('');
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
-  const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState<CreatedApiKey | null>(null);
+  const [creatingKey, setCreatingKey] = useState(false);
+  const orgRequest = useRef(0);
   const [copiedKey, setCopiedKey] = useState(false);
 
   const [orgs, setOrgs] = useState<OrganizationItem[]>([]);
@@ -82,21 +85,20 @@ const SettingsView: React.FC = () => {
       setProjects([]);
       return;
     }
-    try {
-      const [me, keys, orgList] = await Promise.all([
-        getMe(),
-        listApiKeys(),
-        listOrganizations()
-      ]);
-      setUser(me);
-      setProfileName(me.full_name || '');
-      setApiKeys(Array.isArray(keys) ? keys : []);
-      const safeOrgs = Array.isArray(orgList) ? orgList : [];
-      setOrgs(safeOrgs);
-      setSelectedOrgId((prev) => (prev && safeOrgs.some((o) => o.id === prev) ? prev : safeOrgs[0]?.id || null));
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Session expired or unable to load account settings.');
-    }
+    const results = await Promise.allSettled([
+      getMe().then(me => {
+        setUser(me);
+        setProfileName(me.full_name || '');
+      }),
+      listApiKeys().then(keys => setApiKeys(Array.isArray(keys) ? keys : [])),
+      listOrganizations().then(list => {
+        if (!Array.isArray(list)) throw new Error('Invalid organization list.');
+        setOrgs(list);
+        setSelectedOrgId(prev => list.some(o => o.id === prev) ? prev : list[0]?.id ?? null);
+      })
+    ]);
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) setErrorMsg(failure.reason?.message || 'Unable to load all account settings.');
   }, [token]);
 
   useEffect(() => {
@@ -104,11 +106,13 @@ const SettingsView: React.FC = () => {
   }, [loadAccountData]);
 
   useEffect(() => {
-    if (!token || !selectedOrgId) {
-      setMembers([]);
-      setProjects([]);
-      return;
-    }
+    orgRequest.current++;
+    setMembers([]);
+    setProjects([]);
+    setInviteEmail('');
+    setInviteRole('member');
+    setNewProjectName('');
+    if (!token || !selectedOrgId) return;
     let mounted = true;
     listOrgMembers(selectedOrgId)
       .then((res) => {
@@ -122,10 +126,10 @@ const SettingsView: React.FC = () => {
         if (mounted && Array.isArray(res)) setProjects(res);
       })
       .catch(() => {
-        if (mounted) setProjects([]);
+        if (mounted) setErrorMsg("Failed to load projects.");
       });
     return () => { mounted = false; };
-  }, [token, selectedOrgId]);
+  }, [selectedOrgId, !!token]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,7 +137,8 @@ const SettingsView: React.FC = () => {
     setAuthLoading(true);
     try {
       if (authMode === 'register') {
-        await registerUser({ email: email.trim(), password, full_name: fullName.trim() || email.trim() });
+        if (!fullName.trim()) throw new Error('Enter your full name.');
+        await registerUser({ email: email.trim(), password, full_name: fullName.trim() });
       }
       const tokens = await loginUser({ email: email.trim(), password });
       try {
@@ -153,11 +158,11 @@ const SettingsView: React.FC = () => {
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     try {
       const refreshToken = localStorage.getItem('refresh_token') || '';
       if (refreshToken) {
-        await logoutUser(refreshToken).catch(() => {});
+        void logoutUser(refreshToken).catch(() => {});
       }
       localStorage.removeItem('refresh_token');
     } catch {
@@ -182,21 +187,27 @@ const SettingsView: React.FC = () => {
 
   const handleCreateApiKey = async () => {
     setErrorMsg(null);
+    setCreatingKey(true);
     try {
       const created = await createApiKey();
-      setNewlyCreatedKey(created.raw_key);
+      setCopiedKey(false);
+      setNewlyCreatedKey(created);
       const refreshed = await listApiKeys();
       setApiKeys(Array.isArray(refreshed) ? refreshed : []);
       showSuccess('API key created. Copy it now—it will not be shown again.');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to create API key.');
+    } finally {
+      setCreatingKey(false);
     }
   };
 
   const handleRevokeKey = async (keyId: string) => {
     setErrorMsg(null);
     try {
+      if (!window.confirm('Revoke this API key? Apps using it will lose access.')) return;
       await revokeApiKey(keyId);
+      setNewlyCreatedKey(key => key?.id === keyId ? null : key);
       setApiKeys((prev) => prev.filter((k) => k.id !== keyId));
       showSuccess('API key revoked.');
     } catch (err: any) {
@@ -204,9 +215,14 @@ const SettingsView: React.FC = () => {
     }
   };
 
-  const handleCopyKey = () => {
+  const handleCopyKey = async () => {
     if (!newlyCreatedKey) return;
-    navigator.clipboard.writeText(newlyCreatedKey);
+    try {
+      await navigator.clipboard.writeText(newlyCreatedKey.raw_key);
+    } catch {
+      setErrorMsg('Clipboard unavailable. Select and copy the key manually.');
+      return;
+    }
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2000);
   };
@@ -229,26 +245,33 @@ const SettingsView: React.FC = () => {
   const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedOrgId || !inviteEmail.trim()) return;
+    const request = orgRequest.current;
     setErrorMsg(null);
     try {
       await inviteOrgMember(selectedOrgId, { email: inviteEmail.trim(), role: inviteRole });
+      if (request !== orgRequest.current) return;
       setInviteEmail('');
       const refreshed = await listOrgMembers(selectedOrgId);
+      if (request !== orgRequest.current) return;
       setMembers(Array.isArray(refreshed) ? refreshed : []);
       showSuccess('Member added to organization.');
     } catch (err: any) {
+      if (request !== orgRequest.current) return;
       setErrorMsg(err?.message || 'Failed to add member.');
     }
   };
 
   const handleRemoveMember = async (userId: string) => {
     if (!selectedOrgId) return;
+    const request = orgRequest.current;
     setErrorMsg(null);
     try {
       await removeOrgMember(selectedOrgId, userId);
+      if (request !== orgRequest.current) return;
       setMembers((prev) => prev.filter((m) => m.user_id !== userId));
       showSuccess('Member removed.');
     } catch (err: any) {
+      if (request !== orgRequest.current) return;
       setErrorMsg(err?.message || 'Failed to remove member.');
     }
   };
@@ -256,25 +279,33 @@ const SettingsView: React.FC = () => {
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedOrgId || !newProjectName.trim()) return;
+    const request = orgRequest.current;
     setErrorMsg(null);
     try {
       const created = await createOrgProject(selectedOrgId, { name: newProjectName.trim() });
+      if (request !== orgRequest.current) return;
       setProjects((prev) => [created, ...prev]);
       setNewProjectName('');
       showSuccess(`Project "${created.name}" created.`);
     } catch (err: any) {
+      if (request !== orgRequest.current) return;
       setErrorMsg(err?.message || 'Failed to create project.');
     }
   };
 
   const handleDeleteProject = async (projectId: string) => {
     if (!selectedOrgId) return;
+    const request = orgRequest.current;
     setErrorMsg(null);
     try {
       await deleteOrgProject(selectedOrgId, projectId);
+      const workspace = useAppStore.getState();
+      workspace.setRepositories(workspace.repositories.filter(repo => repo.project_id !== projectId));
+      if (request !== orgRequest.current) return;
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
       showSuccess('Project deleted.');
     } catch (err: any) {
+      if (request !== orgRequest.current) return;
       setErrorMsg(err?.message || 'Failed to delete project.');
     }
   };
@@ -282,7 +313,7 @@ const SettingsView: React.FC = () => {
   const selectedOrg = orgs.find((o) => o.id === selectedOrgId) || null;
 
   return (
-    <div className="flex flex-col gap-6 animate-fade-in" style={{ width: '100%', maxWidth: 1120, margin: '0 auto' }}>
+    <div className="settings-view flex flex-col gap-6 animate-fade-in" style={{ width: '100%', maxWidth: 1120, margin: '0 auto' }}>
       <div className="section-header" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="section-title">Account & Workspace Settings</h1>
@@ -290,7 +321,7 @@ const SettingsView: React.FC = () => {
             Authenticate your session, manage personal API keys, and administer organizations
           </p>
         </div>
-        {token && user && (
+        {token && (
           <button className="neo-btn" onClick={handleLogout} style={{ color: '#fb7185' }}>
             <LogOut style={{ width: 14, height: 14 }} />
             Sign Out
@@ -336,38 +367,40 @@ const SettingsView: React.FC = () => {
           <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {authMode === 'register' && (
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Full Name</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }} htmlFor="settings-fullName">Full Name</label>
                 <input
                   type="text"
                   required
                   className="glass-input"
                   style={{ width: '100%', padding: '10px 12px', fontSize: 13 }}
-                  value={fullName}
+                  id="settings-fullName" autoComplete="name" maxLength={255} value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Alex Rivera"
                 />
               </div>
             )}
             <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Email Address</label>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }} htmlFor="settings-email">Email Address</label>
               <input
                 type="email"
                 required
                 className="glass-input"
                 style={{ width: '100%', padding: '10px 12px', fontSize: 13 }}
-                value={email}
+                id="settings-email" autoComplete="username" value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@company.com"
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Password</label>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }} htmlFor="settings-password">Password</label>
               <input
                 type="password"
                 required
                 className="glass-input"
                 style={{ width: '100%', padding: '10px 12px', fontSize: 13 }}
-                value={password}
+                id="settings-password" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                minLength={authMode === 'register' ? 8 : undefined}
+                maxLength={authMode === 'register' ? 128 : undefined} value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
               />
@@ -392,12 +425,12 @@ const SettingsView: React.FC = () => {
                   <div style={{ fontSize: 13, color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{user?.email || 'Loading...'}</div>
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Display Name</label>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }} htmlFor="settings-profileName">Display Name</label>
                   <input
                     type="text"
                     className="glass-input"
                     style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
-                    value={profileName}
+                    required maxLength={255} id="settings-profileName" autoComplete="name" value={profileName}
                     onChange={(e) => setProfileName(e.target.value)}
                   />
                 </div>
@@ -413,7 +446,7 @@ const SettingsView: React.FC = () => {
                   <Key style={{ width: 16, height: 16, color: '#c084fc' }} />
                   <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>API Keys</h2>
                 </div>
-                <button className="neo-btn" onClick={handleCreateApiKey} style={{ fontSize: 12, padding: '5px 10px', color: '#38bdf8' }}>
+                <button className="neo-btn" disabled={creatingKey} onClick={handleCreateApiKey} style={{ fontSize: 12, padding: '5px 10px', color: '#38bdf8' }}>
                   <Plus style={{ width: 13, height: 13 }} />
                   New Key
                 </button>
@@ -423,7 +456,7 @@ const SettingsView: React.FC = () => {
                 <div style={{ padding: 12, marginBottom: 12, borderRadius: 'var(--radius-md)', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
                   <div style={{ fontSize: 11, fontWeight: 600, color: '#34d399', marginBottom: 6 }}>Copy your new API key now:</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <code style={{ flex: 1, fontSize: 11, wordBreak: 'break-all', color: 'var(--text-primary)' }}>{newlyCreatedKey}</code>
+                    <code style={{ flex: 1, fontSize: 11, wordBreak: 'break-all', color: 'var(--text-primary)' }}>{newlyCreatedKey.raw_key}</code>
                     <button onClick={handleCopyKey} className="icon-btn" title="Copy API key">
                       {copiedKey ? <Check style={{ width: 14, height: 14, color: '#34d399' }} /> : <Copy style={{ width: 14, height: 14 }} />}
                     </button>
@@ -467,7 +500,7 @@ const SettingsView: React.FC = () => {
                   className="glass-input"
                   style={{ flex: 1, padding: '8px 12px', fontSize: 13 }}
                   placeholder="New organization name..."
-                  value={newOrgName}
+                  maxLength={255} aria-label="New organization name" value={newOrgName}
                   onChange={(e) => setNewOrgName(e.target.value)}
                 />
                 <button type="submit" className="btn-primary" style={{ fontSize: 12, padding: '8px 14px' }}>
@@ -517,13 +550,13 @@ const SettingsView: React.FC = () => {
                       className="glass-input"
                       style={{ flex: 1, minWidth: 180, padding: '8px 12px', fontSize: 13 }}
                       placeholder="Registered user email..."
-                      value={inviteEmail}
+                      aria-label="Member email" value={inviteEmail}
                       onChange={(e) => setInviteEmail(e.target.value)}
                     />
                     <select
                       className="glass-input"
                       style={{ padding: '8px 12px', fontSize: 13 }}
-                      value={inviteRole}
+                      aria-label="Member role" value={inviteRole}
                       onChange={(e) => setInviteRole(e.target.value)}
                     >
                       <option value="viewer">viewer</option>
@@ -547,8 +580,8 @@ const SettingsView: React.FC = () => {
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span className="badge badge-info" style={{ fontSize: 10 }}>{m.role}</span>
-                        {['owner', 'admin'].includes((selectedOrg.role || '').toLowerCase()) && m.user_id !== user?.id && (
-                          <button onClick={() => handleRemoveMember(m.user_id)} className="icon-btn" style={{ color: '#fb7185' }} title="Remove member">
+                        {['owner', 'admin'].includes((selectedOrg.role || '').toLowerCase()) && user && m.user_id !== user.id && (m.role !== 'owner' || selectedOrg.role === 'owner') && (
+                          <button onClick={() => window.confirm(`Remove ${m.email} from ${selectedOrg.name}?`) && handleRemoveMember(m.user_id)} className="icon-btn" style={{ color: '#fb7185' }} title="Remove member">
                             <Trash2 style={{ width: 14, height: 14 }} />
                           </button>
                         )}
@@ -578,7 +611,7 @@ const SettingsView: React.FC = () => {
                       className="glass-input"
                       style={{ flex: 1, padding: '8px 12px', fontSize: 13 }}
                       placeholder="New project name..."
-                      value={newProjectName}
+                      maxLength={255} aria-label="New project name" value={newProjectName}
                       onChange={(e) => setNewProjectName(e.target.value)}
                     />
                     <button type="submit" className="neo-btn" style={{ color: '#38bdf8', fontSize: 12 }}>
@@ -601,7 +634,7 @@ const SettingsView: React.FC = () => {
                           {p.description && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.description}</div>}
                         </div>
                         {['owner', 'admin'].includes((selectedOrg.role || '').toLowerCase()) && (
-                          <button onClick={() => handleDeleteProject(p.id)} className="icon-btn" style={{ color: '#fb7185' }} title="Delete project">
+                          <button onClick={() => window.confirm(`Permanently delete project "${p.name}" and all its repositories and history?`) && handleDeleteProject(p.id)} className="icon-btn" style={{ color: '#fb7185' }} title="Delete project">
                             <Trash2 style={{ width: 14, height: 14 }} />
                           </button>
                         )}

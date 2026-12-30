@@ -15,11 +15,19 @@ class LanguageDetector:
         ".py": "python",
         ".js": "javascript",
         ".jsx": "javascript",
+        ".mjs": "javascript",
+        ".cjs": "javascript",
         ".ts": "typescript",
         ".tsx": "typescript",
+        ".mts": "typescript",
+        ".cts": "typescript",
         ".java": "java",
         ".go": "go",
         ".cpp": "cpp",
+        ".cc": "cpp",
+        ".cxx": "cpp",
+        ".hh": "cpp",
+        ".hxx": "cpp",
         ".c": "c",
         ".hpp": "cpp",
         ".h": "c",
@@ -33,7 +41,7 @@ class LanguageDetector:
         _, ext = os.path.splitext(file_path)
         ext = ext.lower()
 
-        if ext in cls.BINARY_EXTENSIONS:
+        if ext in cls.BINARY_EXTENSIONS or (content and "\x00" in content):
             return LanguageDetectionResult(language="unknown", confidence=1.0, is_binary=True)
 
         lang = cls.EXTENSIONS.get(ext)

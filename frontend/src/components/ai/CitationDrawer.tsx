@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { FileCode, X, ArrowDown } from 'lucide-react';
 import { Citation } from '../../types/ai';
 export type { Citation };
@@ -10,16 +10,33 @@ interface CitationDrawerProps {
 }
 
 export const CitationDrawer: React.FC<CitationDrawerProps> = ({ isOpen, onClose, citation }) => {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const drawer = dialog.current;
+    if (!isOpen || !drawer) return;
+    drawer.showModal();
+    return () => drawer.close();
+  }, [isOpen, citation]);
   if (!isOpen || !citation) return null;
 
   return (
-    <div
-      className="skeuo-card animate-fade-in"
+    <dialog
+      ref={dialog}
+      aria-label="Source citation"
+      onCancel={onClose}
+      className="citation-dialog skeuo-card animate-fade-in"
       style={{
         position: 'fixed',
         top: 0,
         bottom: 0,
         right: 0,
+        left: 'auto',
+        margin: 0,
+        padding: 0,
+        height: '100dvh',
+        maxHeight: '100dvh',
+        overflowWrap: 'anywhere',
+        color: 'var(--text-primary)',
         width: 420,
         maxWidth: '100vw',
         borderRadius: '24px 0 0 24px',
@@ -44,6 +61,7 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ isOpen, onClose,
           </h3>
         </div>
         <button
+          aria-label="Close citation"
           onClick={onClose}
           className="skeuo-btn"
           style={{
@@ -73,7 +91,7 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ isOpen, onClose,
               justifyContent: 'space-between'
             }}
           >
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: 8 }}>
+            <span style={{ minWidth: 0, marginRight: 8 }}>
               {citation.sourcePath || citation.file || 'Unknown file'}
             </span>
             {(citation.lineNumber || citation.startLine) && (
@@ -141,6 +159,6 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ isOpen, onClose,
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 };

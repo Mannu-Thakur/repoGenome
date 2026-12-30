@@ -267,6 +267,15 @@ def test_ai_service_and_code_retriever_scope_by_repository_version(tmp_path):
             await session.commit()
             resp = await AIService(session=session).process_query("unrelated xyzzy query", empty_repo.id)
             assert resp.citations == []
+            service = AIService(session=session)
+            for query in ("SharedService", "security risks", "show models"):
+                empty = await service.process_query(query, empty_repo.id)
+                assert empty.citations == [] and empty.confidence == 0
+                assert "No published index" in empty.answer
+            current = await service._generate_smart_ast_response("SharedService", repo_a.id)
+            assert [c["sourcePath"] for c in current.citations] == ["a/service.py"]
+            missing = await service._generate_smart_ast_response("database schema", repo_a.id)
+            assert not missing.citations and "No matches" in missing.answer
 
             # GraphRetriever scopes by version_id when provided
             captured = {}
@@ -562,8 +571,11 @@ def test_chat_persistence_architecture_api_metrics_ready_and_users_errors(
         assert hist_res.status_code == 200
         hist = hist_res.json()
         assert len(hist) == 2
+        assert hist[0]["created_at"] < hist[1]["created_at"]
         assert hist[0]["role"] == "user"
         assert hist[1]["role"] == "assistant"
+        recent = client.get(f"/api/v1/chat/sessions/{sid}/messages?limit=1", headers=headers)
+        assert recent.json() == hist[-1:]
 
         # Architecture metrics, smells, and layer-check endpoints
         m_res = client.get(f"/api/v1/repositories/{repo_id}/architecture/metrics")

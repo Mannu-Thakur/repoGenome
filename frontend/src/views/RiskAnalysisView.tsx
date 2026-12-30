@@ -7,7 +7,6 @@ import useAppStore from '../store/useAppStore';
 import { getRisks, getRiskSummary } from '../api/risks';
 import { getCycles } from '../api/graph';
 import { getHotspots, GitHotspotItem } from '../api/git';
-import { listRepositories } from '../api/repos';
 import { escapeCsvCell } from '../utils/csv';
 import { AlertOctagon, RefreshCw, Flame, Download, GitCommit, AlertCircle, ShieldAlert } from 'lucide-react';
 
@@ -21,8 +20,6 @@ interface DependencyCycle {
 
 const RiskAnalysisView: React.FC = () => {
   const activeRepository = useAppStore((state) => state.activeRepository);
-  const setActiveRepository = useAppStore((state) => state.setActiveRepository);
-  const setRepositories = useAppStore((state) => state.setRepositories);
   const setRiskCount = useAppStore((state) => state.setRiskCount);
 
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
@@ -32,7 +29,8 @@ const RiskAnalysisView: React.FC = () => {
   const [cycles, setCycles] = useState<DependencyCycle[]>([]);
   const [hotspots, setHotspots] = useState<GitHotspotItem[]>([]);
   const [riskScore, setRiskScore] = useState<number>(0);
-  const [totalFindingsNum, setTotalFindingsNum] = useState<number>(0);
+  const [hasNext, setHasNext] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [totalFindings, setTotalFindings] = useState<string>('0');
   const [godClassesCount, setGodClassesCount] = useState<string>('0');
   const [cyclesCount, setCyclesCount] = useState<string>('0');
@@ -70,18 +68,6 @@ const RiskAnalysisView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  useEffect(() => {
-    if (!activeRepository) {
-      listRepositories()
-        .then((repos) => {
-          if (Array.isArray(repos) && repos.length > 0) {
-            setRepositories(repos);
-            setActiveRepository(repos[0]);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [activeRepository, setActiveRepository, setRepositories]);
 
   useEffect(() => {
     setPage(0);
@@ -92,6 +78,9 @@ const RiskAnalysisView: React.FC = () => {
     if (!activeRepository?.id) return;
 
     setErrorMsg(null);
+    setHasNext(false);
+    setRisks([]);
+    setLoading(true);
     const normalizedType =
       selectedType !== 'ALL' ? selectedType.trim().toLowerCase().replace(/\s+/g, '_') : undefined;
 
@@ -99,7 +88,7 @@ const RiskAnalysisView: React.FC = () => {
       getRisks(activeRepository.id, {
         severity: selectedSeverity !== 'ALL' ? selectedSeverity : undefined,
         finding_type: normalizedType,
-        limit: PAGE_SIZE,
+        limit: PAGE_SIZE + 1,
         offset: page * PAGE_SIZE,
       }),
       getRiskSummary(activeRepository.id).catch(() => null),
@@ -110,7 +99,7 @@ const RiskAnalysisView: React.FC = () => {
         if (!isMounted) return;
 
         const mapped = Array.isArray(riskData)
-          ? riskData.map((r: any, idx: number) => ({
+          ? riskData.slice(0, PAGE_SIZE).map((r: any, idx: number) => ({
               id: r.id || `risk-${idx}`,
               title: r.title || r.description || 'Architectural Risk Detected',
               severity: (r.severity || r.level || 'MEDIUM').toUpperCase(),
@@ -145,24 +134,18 @@ const RiskAnalysisView: React.FC = () => {
         const weightedScore = typeof summaryData?.risk_score === 'number' ? summaryData.risk_score : 0;
 
         setRiskScore(weightedScore);
-        setTotalFindingsNum(summaryTotal);
+        setHasNext(Array.isArray(riskData) && riskData.length > PAGE_SIZE);
         setTotalFindings(String(summaryTotal));
         setRiskCount(summaryTotal);
         setSubtitle(`${criticals} Critical, ${highs} High`);
 
-        const godCount = mapped.filter(
-          (m) =>
-            String(m.type).toLowerCase().includes('god') ||
-            String(m.type).toLowerCase().includes('excessive') ||
-            String(m.title).toLowerCase().includes('god')
-        ).length;
-
-        setGodClassesCount(String(godCount));
+        setGodClassesCount(String(summaryData?.findings_by_type?.god_class ?? (summaryData ? 0 : '-')));
         setCyclesCount(String(safeCycles.length));
       })
       .catch((err: any) => {
         if (isMounted) setErrorMsg(err?.message || 'Failed to load risk analysis data.');
-      });
+      })
+      .finally(() => { if (isMounted) setLoading(false); });
 
     return () => {
       isMounted = false;
@@ -198,7 +181,7 @@ const RiskAnalysisView: React.FC = () => {
           style={{ opacity: risks.length === 0 ? 0.6 : 1, cursor: risks.length === 0 ? 'not-allowed' : 'pointer' }}
         >
           <Download style={{ width: 14, height: 14 }} />
-          Export CSV
+          Export page CSV
         </button>
       </div>
 
@@ -250,7 +233,7 @@ const RiskAnalysisView: React.FC = () => {
           <StatCard
             title="God Classes"
             value={godClassesCount}
-            subtitle="Avg lines > 200"
+            subtitle="Across this repository"
             icon={Flame}
             accentColor="yellow"
             onClick={() => {
@@ -359,18 +342,18 @@ const RiskAnalysisView: React.FC = () => {
         <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 16 }}>
           Identified Risk Hotspots ({filteredRisks.length})
         </h2>
-        {filteredRisks.length === 0 ? (
+        {loading ? <p role="status">Loading findings...</p> : errorMsg ? null : filteredRisks.length === 0 ? (
           <div className="glass-card" style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
             <p style={{ fontSize: 14, fontWeight: 500 }}>No risk hotspots match the selected filter.</p>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: 20 }}>
             {filteredRisks.map((risk) => (
               <RiskHotspotCard key={risk.id} risk={risk} />
             ))}
           </div>
         )}
-        {(page > 0 || risks.length === PAGE_SIZE || totalFindingsNum > (page + 1) * PAGE_SIZE) && (
+        {(page > 0 || hasNext) && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 18 }}>
             <button
               className="btn-ghost"
@@ -385,9 +368,9 @@ const RiskAnalysisView: React.FC = () => {
             </span>
             <button
               className="btn-ghost"
-              disabled={risks.length < PAGE_SIZE}
+              disabled={!hasNext}
               onClick={() => setPage((p) => p + 1)}
-              style={{ fontSize: 12, padding: '6px 14px', opacity: risks.length < PAGE_SIZE ? 0.5 : 1 }}
+              style={{ fontSize: 12, padding: '6px 14px', opacity: !hasNext ? 0.5 : 1 }}
             >
               Next
             </button>

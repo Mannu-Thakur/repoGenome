@@ -20,7 +20,7 @@ async def get_commits(
     service: GitService = Depends(get_git_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> list[dict[str, object]]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.list_commits(repository_id, max_count=max_count)
 
@@ -32,6 +32,6 @@ async def get_hotspots(
     service: GitService = Depends(get_git_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> list[dict[str, object]]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.get_hotspots(repository_id, days=days)

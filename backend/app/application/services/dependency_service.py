@@ -193,13 +193,16 @@ class DependencyService:
             if src in symbols_map and tgt in symbols_map:
                 graph.add_edge(src, tgt)
 
-        def _compute_cycles(g):
-            if g.number_of_nodes() > 500:
-                sub_nodes = list(g.nodes())[:500]
-                g = g.subgraph(sub_nodes)
-            detected = []
-            for i, cycle in enumerate(nx.simple_cycles(g, length_bound=8)):
-                if i >= 10:
+        def _compute_cycles(g: nx.DiGraph) -> list[dict[str, Any]]:
+            detected: list[dict[str, Any]] = []
+            for component in nx.strongly_connected_components(g):
+                if len(component) == 1:
+                    node = next(iter(component))
+                    if not g.has_edge(node, node):
+                        continue
+                edges = nx.find_cycle(g.subgraph(component))
+                cycle = [source for source, _ in edges]
+                if len(detected) >= 10:
                     break
                 names = [symbols_map.get(node_id, node_id) for node_id in cycle]
                 detected.append(

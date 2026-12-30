@@ -1,3 +1,8 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver
+
 CONSTRAINTS = [
     "CREATE CONSTRAINT repo_id IF NOT EXISTS FOR (r:Repository) REQUIRE r.id IS UNIQUE",
     "CREATE CONSTRAINT file_id IF NOT EXISTS FOR (f:File) REQUIRE f.id IS UNIQUE",
@@ -18,7 +23,7 @@ INDEXES = [
     "CREATE INDEX commit_sha IF NOT EXISTS FOR (c:Commit) ON (c.sha)",
 ]
 
-async def setup_schema(driver) -> None:
+async def setup_schema(driver: "AsyncDriver") -> None:
     async with driver.session() as session:
         for constraint in CONSTRAINTS:
             await session.run(constraint)

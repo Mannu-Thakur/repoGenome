@@ -1,5 +1,7 @@
+from typing import Any
 import math
 from types import SimpleNamespace
+from typing import Protocol
 import uuid
 import structlog
 from sqlalchemy import text
@@ -10,7 +12,13 @@ from app.workers.pipelines.stages.base_stage import BasePipelineStage, PipelineC
 logger = structlog.get_logger(__name__)
 
 
-def _get_embedding_provider():
+class EmbeddingProvider(Protocol):
+    async def embed(self, text: str) -> list[float]: ...
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]: ...
+
+
+def _get_embedding_provider() -> EmbeddingProvider | None:
     provider_name = (settings.embedding.provider or "openai").lower()
     if provider_name == "openai" and settings.embedding.api_key:
         from app.infrastructure.embeddings.providers.openai_embeddings import OpenAIEmbeddingProvider
@@ -28,12 +36,12 @@ def _get_embedding_provider():
 class EmbeddingStage(BasePipelineStage):
     async def _execute(self, context: PipelineContext) -> StageResult:
         file_sources: dict[str, str] = context.data.get("file_sources") or {}
-        symbols: list[dict] = context.data.get("symbols") or []
+        symbols: list[dict[str, Any]] = context.data.get("symbols") or []
         session = context.data.get("db_session")
         version_id = context.repository_version_id
         provider = context.data.get("embedding_provider")
 
-        syms_by_file: dict[str, list] = {}
+        syms_by_file: dict[str, list[SimpleNamespace]] = {}
         for s in symbols:
             syms_by_file.setdefault(s["file_path"], []).append(
                 SimpleNamespace(
@@ -47,7 +55,7 @@ class EmbeddingStage(BasePipelineStage):
             )
 
         chunker = SemanticChunker()
-        chunks: list[dict] = []
+        chunks: list[dict[str, Any]] = []
         for rel_path, source_code in file_sources.items():
             file_syms = syms_by_file.get(rel_path)
             if not file_syms:
@@ -58,14 +66,17 @@ class EmbeddingStage(BasePipelineStage):
         # Optionally generate real vector embeddings if a provider is passed or configured
         vectors: list[list[float]] = []
         if chunks:
-            if provider is None and settings.embedding.api_key:
+            if provider is None:
                 try:
                     provider = _get_embedding_provider()
                 except Exception as err:
                     logger.warning("Embedding provider unavailable; storing references only", error=str(err))
             if provider is not None:
                 try:
-                    vectors = await provider.embed_batch([c["content"] for c in chunks])
+                    batch = await provider.embed_batch([c["content"] for c in chunks])
+                    if len(batch) != len(chunks):
+                        raise ValueError("Embedding vector count does not match chunk count")
+                    vectors = batch
                 except Exception as err:
                     logger.warning("Batch embedding generation failed", error=str(err))
 
@@ -102,13 +113,7 @@ class EmbeddingStage(BasePipelineStage):
                 dialect_name = ""
 
             if vectors and dialect_name == "postgresql":
-                if len(vectors) != len(chunks):
-                    logger.warning(
-                        "Embedding vector count does not match chunk count",
-                        vectors=len(vectors),
-                        chunks=len(chunks),
-                    )
-                for chunk, vec in zip(chunks, vectors):
+                for chunk, vec in zip(chunks, vectors, strict=True):
                     clean_vec = [float(x) for x in vec]
                     if not all(math.isfinite(x) for x in clean_vec):
                         logger.warning(

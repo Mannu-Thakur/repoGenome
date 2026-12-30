@@ -26,7 +26,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
 
   return (
     <div style={{ padding: '6px 0', display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start' }} className="animate-fade-in">
-      <div style={{ maxWidth: '85%', display: 'flex', gap: 12, flexDirection: isUser ? 'row-reverse' : 'row' }}>
+      <div className="chat-message" style={{ display: 'flex', flexDirection: isUser ? 'row-reverse' : 'row' }}>
         
         {/* Skeuomorphic Extruded Avatar Badge */}
         <div
@@ -48,9 +48,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
         {/* Skeuomorphic Message Content Bubble */}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div
-            className="skeuo-card"
+            className="skeuo-card chat-bubble"
             style={{
-              padding: '14px 18px',
               borderRadius: isUser ? '20px 6px 20px 20px' : '6px 20px 20px 20px',
               background: isUser
                 ? 'linear-gradient(145deg, #0284c7 0%, #0369a1 100%)'
@@ -65,7 +64,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
             <MarkdownRenderer content={message.content} />
 
             {/* AI Assistant Sources & Evidence */}
-            {!isUser && (
+            {!isUser && !!message.citations?.length && (
               <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {/* Citations / Sources */}
                 {message.citations && message.citations.length > 0 && (
@@ -78,7 +77,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
                         <button
                           key={cit.id}
                           onClick={() => onCitationClick(cit)}
-                          className="skeuo-btn"
+                          className="skeuo-btn chat-reference"
                           style={{
                             fontSize: 11,
                             padding: '5px 11px',
@@ -98,6 +97,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onCitationCli
                 {message.citations?.some((c) => c.graphPath) && (
                   <div style={{ paddingTop: 8, borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                     <button
+                      aria-expanded={showGraphEvidence}
                       onClick={() => setShowGraphEvidence(!showGraphEvidence)}
                       style={{
                         background: 'transparent',

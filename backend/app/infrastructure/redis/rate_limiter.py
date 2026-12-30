@@ -1,3 +1,9 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from redis.asyncio import Redis
+    from redis.commands.core import AsyncScript
+
 import secrets
 import time
 from app.infrastructure.redis.client import get_redis_client
@@ -23,11 +29,11 @@ class RateLimiter:
         end
     """
 
-    def __init__(self):
-        self._script = None
-        self._script_pool = None
+    def __init__(self) -> None:
+        self._script: AsyncScript | None = None
+        self._script_pool: object = None
 
-    async def _get_script(self, client):
+    async def _get_script(self, client: "Redis") -> "AsyncScript":
         pool = getattr(client, 'connection_pool', None)
         if self._script is None or self._script_pool is not pool:
             self._script = client.register_script(self.LUA_SCRIPT)
@@ -43,7 +49,7 @@ class RateLimiter:
         now = time.time()
         member = f"{now:.6f}:{secrets.token_hex(6)}"
         result = await script(keys=[key], args=[int(limit), max(1, int(window)), now, member])
-        return result == 1
+        return bool(result == 1)
 
 
 rate_limiter = RateLimiter()

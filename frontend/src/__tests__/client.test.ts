@@ -106,3 +106,107 @@ test('apiFetch handles 204 empty responses cleanly and leaves FormData headers u
   assert.equal(res, null);
   assert.equal(capturedContentType, null);
 });
+
+test('a delayed refresh cannot restore a signed-out session', async () => {
+  const store = useAppStore.getState();
+  store.setToken('old');
+  memoryStorage.setItem('refresh_token', 'old-refresh');
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith('/auth/refresh')) {
+      store.setToken(null);
+      return new Response(JSON.stringify({ access_token: 'late' }));
+    }
+    return new Response('{}', { status: 401 });
+  };
+  await assert.rejects(apiFetch('/repositories'));
+  assert.equal(memoryStorage.getItem('token'), null);
+  assert.equal(useAppStore.getState().token, null);
+});
+
+test('missing refresh credentials do not block a later refresh', async () => {
+  const store = useAppStore.getState();
+  store.setToken('expired');
+  globalThis.fetch = async () => new Response('{}', { status: 401 });
+  await assert.rejects(apiFetch('/repositories'));
+  store.setToken('next');
+  memoryStorage.setItem('refresh_token', 'next-refresh');
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith('/auth/refresh')) {
+      return new Response(JSON.stringify({ access_token: 'renewed' }));
+    }
+    return new Response('{}', { status: new Headers(init?.headers).get('Authorization') === 'Bearer renewed' ? 200 : 401 });
+  };
+  await apiFetch('/repositories');
+  assert.equal(useAppStore.getState().token, 'renewed');
+});
+
+test('late 401 retries once with the rotated token for the same session', async () => {
+  const store = useAppStore.getState();
+  store.setToken('old');
+  let calls = 0;
+  globalThis.fetch = async (_url, init) => {
+    if (++calls === 1) {
+      store.setToken('new', true);
+      return new Response('{}', { status: 401 });
+    }
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer new');
+    return new Response('{"ok":true}');
+  };
+  assert.deepEqual(await apiFetch('/repositories'), { ok: true });
+  assert.equal(calls, 2);
+});
+
+test('an account change discards late results and never replays a previous request', async () => {
+  const store = useAppStore.getState();
+  for (const status of [200, 204, 401]) {
+    store.setToken('old');
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      store.setToken('new');
+      return new Response(status === 204 ? null : '{}', { status });
+    };
+    await assert.rejects(apiFetch('/repositories'));
+    assert.equal(calls, 1);
+    assert.equal(useAppStore.getState().token, 'new');
+  }
+});
+
+test('temporary refresh failure preserves credentials for retry', async () => {
+  useAppStore.getState().setToken('old');
+  memoryStorage.setItem('refresh_token', 'retry');
+  globalThis.fetch = async url => new Response('{}', {
+    status: String(url).endsWith('/auth/refresh') ? 503 : 401
+  });
+  await assert.rejects(apiFetch('/repositories'), /refresh unavailable/);
+  assert.equal(memoryStorage.getItem('refresh_token'), 'retry');
+  assert.equal(useAppStore.getState().token, 'old');
+});
+
+test('waiting for another tab to rotate cannot revoke the new credentials', async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  useAppStore.getState().setToken('before');
+  memoryStorage.setItem('refresh_token', 'before-refresh');
+  let calls = 0;
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { locks: { request: async (key: string, callback: () => Promise<unknown>) => {
+        assert.equal(key, 'repogenome-refresh');
+        memoryStorage.setItem('token', 'other-tab');
+        memoryStorage.setItem('refresh_token', 'other-refresh');
+        return callback();
+      } } }, configurable: true,
+    });
+    globalThis.fetch = async () => {
+      calls++;
+      return new Response('{}', { status: 401 });
+    };
+    await assert.rejects(apiFetch('/repositories'));
+    assert.equal(calls, 1);
+    assert.equal(useAppStore.getState().token, 'other-tab');
+    assert.equal(memoryStorage.getItem('refresh_token'), 'other-refresh');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});

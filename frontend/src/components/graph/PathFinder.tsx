@@ -51,11 +51,12 @@ export const PathFinder: React.FC<PathFinderProps> = ({ onFindPath = () => {}, a
       
       <form onSubmit={handleSearch} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div>
-          <label style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)', marginBottom: 4 }}>
+          <label htmlFor="path-source" style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)', marginBottom: 4 }}>
             Source Node
           </label>
           <input
             type="text"
+            id="path-source"
             value={source}
             onChange={(e) => setSource(e.target.value)}
             placeholder="e.g. AuthService"
@@ -89,11 +90,12 @@ export const PathFinder: React.FC<PathFinderProps> = ({ onFindPath = () => {}, a
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)', marginBottom: 4 }}>
+          <label htmlFor="path-target" style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)', marginBottom: 4 }}>
             Target Node
           </label>
           <input
             type="text"
+            id="path-target"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             placeholder="e.g. PostgreSQLPool"
@@ -105,7 +107,7 @@ export const PathFinder: React.FC<PathFinderProps> = ({ onFindPath = () => {}, a
 
         <datalist id="nodes-list">
           {availableNodes.map(n => (
-            <option key={n.id} value={n.name} />
+            <option key={n.id} value={n.id} label={n.name} />
           ))}
         </datalist>
 

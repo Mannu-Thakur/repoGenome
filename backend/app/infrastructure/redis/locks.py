@@ -40,13 +40,13 @@ class DistributedLock:
                 await client.eval(self.LUA_RELEASE_SCRIPT, 1, self.key, self._token)
             self._token = None
     
-    async def __aenter__(self):
+    async def __aenter__(self) -> "DistributedLock":
         acquired = await self.acquire()
         if not acquired:
             raise TimeoutError(f"Could not acquire lock for {self.key}")
         return self
         
-    async def __aexit__(self, *_):
+    async def __aexit__(self, *_: object) -> None:
         await self.release()
 
 def index_job_lock(repository_id: str) -> DistributedLock:

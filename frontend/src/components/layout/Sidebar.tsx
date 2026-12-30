@@ -41,7 +41,7 @@ export const Sidebar: React.FC = () => {
   ];
 
   return (
-    <aside className={`glass-sidebar ${isMobileSidebarOpen ? 'open' : ''} ${isSidebarCollapsed ? 'collapsed' : ''}`}>
+    <aside className={`glass-sidebar ${isMobileSidebarOpen ? 'open' : ''} ${isSidebarCollapsed && !isMobileSidebarOpen ? 'collapsed' : ''}`}>
       {navGroups.map((group) => (
         <div key={group.title} className="sidebar-group">
           <div className="sidebar-group-title">{group.title}</div>

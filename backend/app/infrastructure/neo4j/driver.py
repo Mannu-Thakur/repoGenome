@@ -1,18 +1,23 @@
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver, AsyncSession
+
 try:
-    from neo4j import AsyncGraphDatabase, AsyncDriver, AsyncSession
+    from neo4j import AsyncGraphDatabase as _GraphFactory
 except ImportError:
     AsyncGraphDatabase = None
-    AsyncDriver = Any
-    AsyncSession = Any
+else:
+    AsyncGraphDatabase = _GraphFactory
 
 from app.core.config import settings
 import structlog
 import time
 
 logger = structlog.get_logger(__name__)
-_driver: Any = None
-Neo4jDriver = Any
+_driver: AsyncDriver | None = None
 
 async def get_driver() -> AsyncDriver:
     global _driver

@@ -23,7 +23,7 @@ async def get_risks(
     service: RiskService = Depends(get_risk_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> list[dict[str, object]]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.get_risks(
         repository_id,
@@ -40,6 +40,6 @@ async def get_risk_summary(
     service: RiskService = Depends(get_risk_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.get_risk_summary(repository_id)

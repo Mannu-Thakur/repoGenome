@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -9,7 +10,7 @@ class DependencyRepository(BaseRepository[Dependency]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Dependency)
     
-    async def bulk_insert(self, dependencies: list[dict]) -> int:
+    async def bulk_insert(self, dependencies: list[dict[str, Any]]) -> int:
         if not dependencies:
             return 0
             

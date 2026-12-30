@@ -9,6 +9,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,7 +31,7 @@ from app.api.v1 import (
 from app.core.dependencies import require_auth_in_production
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings.validate_production_secrets()
     if settings.otel.enabled:
         setup_telemetry(settings.otel.endpoint, settings.otel.service_name, enabled=True)
@@ -51,7 +52,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="RepoGenome API", version="1.0.0", lifespan=lifespan)
 
 @app.exception_handler(RepoGenomeError)
-async def repogenome_error_handler(request: Request, exc: RepoGenomeError):
+async def repogenome_error_handler(request: Request, exc: RepoGenomeError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.message, "code": exc.code},
@@ -94,9 +95,9 @@ app.include_router(audit.router, prefix="/api/v1")
 app.include_router(health.router, prefix="/api/v1/health", tags=["Health"])
 
 @app.get("/metrics")
-async def prometheus_metrics():
+async def prometheus_metrics() -> Response:
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 @app.get("/health")
-async def health_check():
+async def health_check() -> dict[str, str]:
     return {"status": "healthy"}

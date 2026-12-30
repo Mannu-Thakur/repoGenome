@@ -20,6 +20,8 @@ from app.core.config import settings
 from app.core.security import create_access_token
 from app.domain.enums import FindingType, JobStatus, JobTrigger, JobType, LanguageCode, RiskLevel, SymbolType
 from app.domain.models import (
+    ApiEndpoint,
+    DatabaseEntity,
     Dependency,
     FileRecord,
     IndexJob,
@@ -190,6 +192,8 @@ def test_impact_symbol_wildcard_graph_edges_metrics_404_and_chat_deleted_session
                 Symbol(id=sym_c, repository_version_id=ver_id, file_id=file_svc, name="zeta", qualified_name="orders.zeta", symbol_type=SymbolType.FUNCTION, language=LanguageCode.PYTHON, start_line=12, end_line=15, start_column=0, end_column=1, complexity=2, content_hash="h"),
                 Symbol(id=sym_under, repository_version_id=ver_id, file_id=file_svc, name="a_b", qualified_name="a_b", symbol_type=SymbolType.FUNCTION, language=LanguageCode.PYTHON, start_line=16, end_line=17, start_column=0, end_column=1, complexity=1, content_hash="h"),
                 Symbol(id=sym_other, repository_version_id=ver_id, file_id=file_svc, name="axb", qualified_name="axb", symbol_type=SymbolType.FUNCTION, language=LanguageCode.PYTHON, start_line=18, end_line=19, start_column=0, end_column=1, complexity=1, content_hash="h"),
+                ApiEndpoint(repository_version_id=ver_id, handler_symbol_id=sym_c, path="/zeta", method="GET"),
+                DatabaseEntity(repository_version_id=ver_id, symbol_id=sym_other, name="orders"),
                 Dependency(id=uuid.uuid4(), repository_version_id=ver_id, source_symbol_id=sym_b, target_symbol_id=sym_c, relationship_type="CALLS"),
                 Dependency(id=uuid.uuid4(), repository_version_id=ver_id, source_symbol_id=sym_other, target_symbol_id=sym_c, relationship_type="CALLS"),
             ])
@@ -238,12 +242,39 @@ def test_impact_symbol_wildcard_graph_edges_metrics_404_and_chat_deleted_session
         page_body = g_page.json()
         page_names = {n["name"] for n in page_body["nodes"]}
         assert page_names == {"axb", "zeta"}
+        assert [n["name"] for n in page_body["nodes"] if n["isApiHandler"]] == ["zeta"]
+        assert [n["name"] for n in page_body["nodes"] if n["isDatabaseEntity"]] == ["axb"]
         assert len(page_body["edges"]) == 1
         assert page_body["edges"][0]["source"] == str(sym_other)
         assert page_body["edges"][0]["target"] == str(sym_c)
         assert page_body["total_nodes"] == 5
         assert page_body["total_edges"] == 2
         assert page_body["truncated"] is False
+
+        last = client.get(
+            f"/api/v1/repositories/{repo_id}/graph/nodes?limit=1&offset=4&include_previous=true"
+        ).json()
+        assert [node["name"] for node in last["nodes"]] == ["zeta"]
+        assert page_body["edges"][0] in last["edges"]
+        assert "axb" in [entry["name"] for entry in last["nodes"][0]["incoming"]]
+        standalone = client.get(
+            f"/api/v1/repositories/{repo_id}/graph/nodes?limit=1&offset=4"
+        ).json()
+        assert standalone["edges"] == []
+
+        # A risk link can target a node beyond the initial page.
+        url = f"/api/v1/repositories/{repo_id}/graph/nodes"
+        focused = client.get(url, params={"focus_id": str(sym_c), "limit": 1}).json()
+        assert focused["nodes"][0]["id"] == str(sym_c)
+        assert focused["version_id"] == str(ver_id)
+        rest = client.get(url, params={
+            "focus_id": str(sym_c), "offset": 1, "version_id": str(ver_id),
+            "include_previous": True,
+        }).json()
+        assert len(rest["nodes"]) == 4
+        assert all(node["id"] != str(sym_c) for node in rest["nodes"])
+        assert len(rest["edges"]) == 2
+        assert client.get(url, params={"version_id": str(uuid.uuid4())}).status_code == 404
 
         # Authenticated user cannot post to stale cached deleted session
         stale_sid = uuid.uuid4()

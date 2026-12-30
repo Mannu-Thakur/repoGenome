@@ -3,7 +3,8 @@ import uuid
 import structlog
 from typing import Any, Dict
 from sqlalchemy import select
-from app.workers.worker import celery_app
+from app.application.services.pipeline_runner import staged_version
+from app.workers.worker import TaskContext, worker_task
 from app.workers.pipelines.incremental import IncrementalPipeline
 
 logger = structlog.get_logger(__name__)
@@ -58,10 +59,14 @@ async def _run_webhook_incremental(
     job_id_out: list[str] | None = None,
 ) -> bool:
     from app.domain.enums import JobStatus, JobTrigger, JobType
-    from app.domain.models import IndexJob, Repository, RepositorySource, RepositoryVersion
+    from app.domain.models import IndexJob, Repository, RepositoryBranch, RepositorySource
     from app.infrastructure.neo4j.driver import close_driver, get_driver
     from app.infrastructure.postgres.session import AsyncSessionLocal, dispose_engine
 
+    branch = _extract_branch_from_ref(payload.get("ref"))
+    if payload.get("deleted") or ("ref" in payload and not branch):
+        return False
+    default_branch = (payload.get("repository") or {}).get("default_branch")
     candidate_urls = _extract_candidate_urls(payload)
     if not candidate_urls:
         logger.info("Webhook payload has no repository URLs; skipping incremental run")
@@ -70,9 +75,14 @@ async def _run_webhook_incremental(
     neo4j_driver = None
     try:
         async with AsyncSessionLocal() as session:
-            src = (
+            matches = (
                 await session.execute(
-                    select(RepositorySource)
+                    select(RepositorySource, RepositoryBranch.name)
+                    .outerjoin(
+                        RepositoryBranch,
+                        (RepositoryBranch.source_id == RepositorySource.id)
+                        & RepositoryBranch.is_default.is_(True),
+                    )
                     .join(Repository, RepositorySource.repository_id == Repository.id)
                     .where(
                         Repository.deleted_at.is_(None),
@@ -80,8 +90,13 @@ async def _run_webhook_incremental(
                     )
                     .order_by(RepositorySource.created_at.desc())
                 )
-            ).scalars().first()
-            if src is None:
+            ).all()
+            for src, configured in matches:
+                expected = configured or default_branch
+                if not branch or not expected or branch == expected:
+                    branch = branch or expected
+                    break
+            else:
                 logger.info("No registered repository matched webhook URLs", urls=sorted(candidate_urls))
                 return False
 
@@ -99,13 +114,7 @@ async def _run_webhook_incremental(
             job_id_str = str(job.id)
             if job_id_out is not None:
                 job_id_out.append(job_id_str)
-            version = RepositoryVersion(
-                id=uuid.uuid4(),
-                repository_id=src.repository_id,
-                commit_sha=commit_sha,
-            )
             session.add(job)
-            session.add(version)
             await session.commit()
 
             try:
@@ -113,17 +122,18 @@ async def _run_webhook_incremental(
             except Exception:
                 neo4j_driver = None
 
-            branch = _extract_branch_from_ref(payload.get("ref"))
-            enriched_payload = {**payload, "id": job_id_str}
-            pipeline = IncrementalPipeline()
-            await pipeline.execute(
-                enriched_payload,
-                repository_id=str(src.repository_id),
-                repository_version_id=str(version.id),
-                db_session=session,
-                neo4j_driver=neo4j_driver,
-                branch=branch,
-            )
+            # Readers query a single version. A fresh snapshot must include unchanged files.
+            enriched_payload = {**payload, "id": job_id_str, "commits": []}
+            async with staged_version(session, commit_sha) as version_id:
+                pipeline = IncrementalPipeline()
+                await pipeline.execute(
+                    enriched_payload,
+                    repository_id=str(src.repository_id),
+                    repository_version_id=str(version_id),
+                    db_session=session,
+                    neo4j_driver=neo4j_driver,
+                    branch=branch,
+                )
             return True
     finally:
         if neo4j_driver is not None:
@@ -137,8 +147,8 @@ async def _run_webhook_incremental(
             pass
 
 
-@celery_app.task(bind=True, max_retries=3)
-def process_github_webhook(self: Any, event_type: str, payload: Dict[str, Any]) -> None:
+@worker_task
+def process_github_webhook(self: TaskContext, event_type: str, payload: Dict[str, Any]) -> None:
     logger.bind(event_type=event_type).info("Starting process_github_webhook task")
     if event_type != "push":
         logger.info("Skipping non-push webhook event")
@@ -150,12 +160,11 @@ def process_github_webhook(self: Any, event_type: str, payload: Dict[str, Any]) 
         logger.info("process_github_webhook task completed successfully")
     except Exception as exc:
         logger.exception("process_github_webhook task failed", exc=exc)
+        for job_id in created_job_ids:
+            try:
+                asyncio.run(_mark_job_failed(job_id, f"Webhook incremental failed: {exc}"))
+            except Exception:
+                logger.exception("Could not record failed webhook job", job_id=job_id)
         if getattr(self.request, "retries", 0) >= self.max_retries:
-            job_id = created_job_ids[0] if created_job_ids else payload.get("id")
-            if job_id:
-                try:
-                    asyncio.run(_mark_job_failed(str(job_id), f"Webhook incremental failed after retries: {exc}"))
-                except Exception:
-                    pass
             raise
         self.retry(exc=exc, countdown=10)

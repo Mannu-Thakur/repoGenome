@@ -1,17 +1,18 @@
+from typing import Any
 from neo4j import AsyncDriver
 
 class GraphRepository:
     def __init__(self, driver: AsyncDriver):
         self.driver = driver
 
-    async def create_or_update_repository(self, repo_data: dict) -> None:
+    async def create_or_update_repository(self, repo_data: dict[str, Any]) -> None:
         async with self.driver.session() as session:
             await session.run("""
                 MERGE (r:Repository {id: $id})
                 SET r += $props
             """, {"id": repo_data["id"], "props": repo_data})
     
-    async def create_files(self, files: list[dict]) -> int:
+    async def create_files(self, files: list[dict[str, Any]]) -> int:
         """Batch create File nodes. Returns number created/merged."""
         async with self.driver.session() as session:
             result = await session.run("""
@@ -24,9 +25,9 @@ class GraphRepository:
                 RETURN count(file) AS created
             """, {"files": files})
             record = await result.single()
-            return record["created"] if record else 0
+            return int(record["created"]) if record else 0
 
-    async def create_symbols(self, symbols: list[dict]) -> int:
+    async def create_symbols(self, symbols: list[dict[str, Any]]) -> int:
         """Batch create Symbol nodes linked to Files."""
         async with self.driver.session() as session:
             result = await session.run("""
@@ -39,9 +40,9 @@ class GraphRepository:
                 RETURN count(sym) AS created
             """, {"symbols": symbols})
             record = await result.single()
-            return record["created"] if record else 0
+            return int(record["created"]) if record else 0
     
-    async def create_relationships(self, relationships: list[dict]) -> int:
+    async def create_relationships(self, relationships: list[dict[str, Any]]) -> int:
         """Batch create relationships. Each dict: {source_id, target_id, type, props}
         Fixed: replaced apoc.merge.relationship (requires APOC plugin) with native
         Cypher FOREACH + CASE pattern. All relationship types are whitelisted.
@@ -60,7 +61,7 @@ class GraphRepository:
 
         # Group by type to use static rel type labels in Cypher (no dynamic rel types in Neo4j)
         from collections import defaultdict
-        by_type: dict[str, list[dict]] = defaultdict(list)
+        by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in safe_rels:
             by_type[r['type'].upper()].append(r)
 
@@ -81,7 +82,7 @@ class GraphRepository:
                 total += record["created"] if record else 0
         return total
     
-    async def create_api_endpoint(self, endpoint: dict, handler_symbol_id: str) -> None:
+    async def create_api_endpoint(self, endpoint: dict[str, Any], handler_symbol_id: str) -> None:
         async with self.driver.session() as session:
             await session.run("""
                 MERGE (a:ApiEndpoint {id: $id})
@@ -91,7 +92,7 @@ class GraphRepository:
                 MERGE (a)-[:HANDLED_BY]->(s)
             """, {"id": endpoint["id"], "props": endpoint, "handler_id": handler_symbol_id})
 
-    async def create_db_entity(self, entity: dict, accessor_symbol_ids: list[str], access_type: str) -> None:
+    async def create_db_entity(self, entity: dict[str, Any], accessor_symbol_ids: list[str], access_type: str) -> None:
         # Validate access_type strictly against whitelist to prevent Cypher injection
         ALLOWED_ACCESS_TYPES = {'read': 'READS_FROM', 'write': 'WRITES_TO'}
         key = str(access_type).strip().lower()
@@ -109,7 +110,7 @@ class GraphRepository:
         async with self.driver.session() as session:
             await session.run(query, {"id": entity["id"], "props": entity, "symbol_ids": accessor_symbol_ids})
 
-    async def create_event_channel(self, channel: dict, publisher_ids: list[str], subscriber_ids: list[str]) -> None:
+    async def create_event_channel(self, channel: dict[str, Any], publisher_ids: list[str], subscriber_ids: list[str]) -> None:
         # Fixed: original single Cypher query had a scope bug — after the first UNWIND for
         # publishers, the second WITH e + UNWIND for subscribers lost the publisher context,
         # causing subscriber relationships to be silently skipped. Split into two queries.
@@ -135,7 +136,7 @@ class GraphRepository:
                     MERGE (e)-[:SUBSCRIBED_BY]->(s)
                 """, {"id": channel["id"], "sub_ids": subscriber_ids})
 
-    async def link_tests_to_symbols(self, test_links: list[dict]) -> None:
+    async def link_tests_to_symbols(self, test_links: list[dict[str, Any]]) -> None:
         """test_links: [{test_symbol_id, production_symbol_id}]"""
         async with self.driver.session() as session:
             await session.run("""
@@ -153,7 +154,7 @@ class GraphRepository:
                 DETACH DELETE n
             """, {"version_id": repository_version_id})
 
-    async def get_graph_stats(self, repository_version_id: str) -> dict:
+    async def get_graph_stats(self, repository_version_id: str) -> dict[str, int]:
         async with self.driver.session() as session:
             result = await session.run("""
                 MATCH (n {repository_version_id: $version_id})

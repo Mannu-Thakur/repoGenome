@@ -20,6 +20,6 @@ class Symbol(Base, UUIDMixin, TimestampMixin):
     signature: Mapped[str | None] = mapped_column(String(2048))
     complexity: Mapped[int | None] = mapped_column(Integer)
     is_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    metadata_: Mapped[dict | None] = mapped_column('metadata', JSON)
+    metadata_: Mapped[dict[str, object] | None] = mapped_column('metadata', JSON)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 

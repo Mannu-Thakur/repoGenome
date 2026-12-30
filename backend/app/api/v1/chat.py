@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 import structlog
@@ -77,7 +78,14 @@ async def _save_session_cache(session_id: uuid.UUID, repository_id: uuid.UUID) -
     SESSION_REPO_MAP[session_id] = repository_id
 
 
-async def _get_session_repo(session_id: uuid.UUID, db: AsyncSession) -> uuid.UUID | None:
+def _session_repository(session: ChatSession) -> uuid.UUID:
+    repository_id = session.repository_id or _decode_session_title(session.title)[0]
+    if repository_id is None:
+        raise HTTPException(status_code=400, detail="Chat session is missing repository binding")
+    return repository_id
+
+
+async def _get_guest_repository(session_id: uuid.UUID) -> uuid.UUID | None:
     try:
         from app.infrastructure.redis.client import get_redis_client
 
@@ -91,24 +99,7 @@ async def _get_session_repo(session_id: uuid.UUID, db: AsyncSession) -> uuid.UUI
     except Exception:
         pass
 
-    if session_id in SESSION_REPO_MAP:
-        return SESSION_REPO_MAP[session_id]
-
-    try:
-        row = (
-            await db.execute(select(ChatSession).where(ChatSession.id == session_id))
-        ).scalars().first()
-        if row:
-            if row.repository_id is not None:
-                SESSION_REPO_MAP[session_id] = row.repository_id
-                return row.repository_id
-            parsed_repo_id, _ = _decode_session_title(row.title)
-            if parsed_repo_id:
-                SESSION_REPO_MAP[session_id] = parsed_repo_id
-                return parsed_repo_id
-    except Exception:
-        pass
-    return None
+    return SESSION_REPO_MAP.get(session_id)
 
 
 @router.post("/repositories/{repository_id}/chat/sessions", response_model=ChatSessionResponse)
@@ -118,10 +109,6 @@ async def create_chat_session(
     current_user: Optional[User] = Depends(require_auth_in_production),
 ) -> ChatSessionResponse:
     await ensure_repository_access(db, repository_id, current_user)
-    if len(SESSION_REPO_MAP) > 1000:
-        for k in list(SESSION_REPO_MAP.keys())[:200]:
-            SESSION_REPO_MAP.pop(k, None)
-
     session_id = uuid.uuid4()
     if current_user is not None:
         chat_session = ChatSession(
@@ -132,8 +119,8 @@ async def create_chat_session(
         )
         db.add(chat_session)
         await db.commit()
-
-    await _save_session_cache(session_id, repository_id)
+    else:
+        await _save_session_cache(session_id, repository_id)
     return ChatSessionResponse(
         session_id=session_id,
         repository_id=repository_id,
@@ -152,7 +139,7 @@ async def list_chat_sessions(
     if current_user is None:
         return [
             ChatSessionResponse(session_id=sid, repository_id=rid, title="Architecture Chat")
-            for sid, rid in list(SESSION_REPO_MAP.items())
+            for sid, rid in reversed(SESSION_REPO_MAP.items())
             if rid == repository_id
         ][:limit]
 
@@ -194,16 +181,14 @@ async def update_chat_session(
     ).scalars().first()
     if chat_session is None:
         raise HTTPException(status_code=404, detail="Chat session not found")
-    if current_user is not None and chat_session.user_id != current_user.id:
+    if current_user is None or chat_session.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied to chat session")
 
     clean_title = request.title.strip()
     if not clean_title:
         raise HTTPException(status_code=422, detail="Title cannot be empty")
-    parsed_repo_id, _ = _decode_session_title(chat_session.title)
-    resolved_repo_id = chat_session.repository_id or parsed_repo_id
-    if resolved_repo_id is None:
-        raise HTTPException(status_code=400, detail="Chat session is missing repository binding")
+    resolved_repo_id = _session_repository(chat_session)
+    await ensure_repository_access(db, resolved_repo_id, current_user)
     chat_session.repository_id = resolved_repo_id
     chat_session.title = clean_title
     db.add(chat_session)
@@ -225,16 +210,16 @@ async def delete_chat_session(
         await db.execute(select(ChatSession).where(ChatSession.id == session_id))
     ).scalars().first()
     if chat_session is None:
-        if session_id in SESSION_REPO_MAP:
+        if current_user is None and session_id in SESSION_REPO_MAP:
             SESSION_REPO_MAP.pop(session_id, None)
-            return {"status": "deleted"}
-        raise HTTPException(status_code=404, detail="Chat session not found")
-    if current_user is not None and chat_session.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Access denied to chat session")
-
-    await db.delete(chat_session)
-    await db.commit()
-    SESSION_REPO_MAP.pop(session_id, None)
+        else:
+            raise HTTPException(status_code=404, detail="Chat session not found")
+    else:
+        if current_user is None or chat_session.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Access denied to chat session")
+        await db.delete(chat_session)
+        await db.commit()
+        return {"status": "deleted"}
     try:
         from app.infrastructure.redis.client import get_redis_client
         client = get_redis_client()
@@ -256,17 +241,19 @@ async def get_chat_messages(
         await db.execute(select(ChatSession).where(ChatSession.id == session_id))
     ).scalars().first()
     if chat_session is None:
-        if session_id in SESSION_REPO_MAP:
+        if current_user is None and session_id in SESSION_REPO_MAP:
             return []
         raise HTTPException(status_code=404, detail="Chat session not found")
-    if current_user is not None and chat_session.user_id != current_user.id:
+    if current_user is None or chat_session.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied to chat session")
 
+    repo_id = _session_repository(chat_session)
+    await ensure_repository_access(db, repo_id, current_user)
     rows = (
         await db.execute(
             select(ChatMessage)
             .where(ChatMessage.session_id == session_id)
-            .order_by(ChatMessage.created_at.asc())
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.role.asc(), ChatMessage.id.desc())
             .limit(limit)
         )
     ).scalars().all()
@@ -277,7 +264,7 @@ async def get_chat_messages(
             content=row.content,
             created_at=row.created_at.isoformat() if row.created_at else None,
         )
-        for row in rows
+        for row in reversed(rows)
     ]
 
 
@@ -294,13 +281,17 @@ async def send_chat_message(
     ).scalars().first()
     if chat_session is None and current_user is not None:
         raise HTTPException(status_code=404, detail="Chat session not found")
-    if chat_session is not None and current_user is not None and chat_session.user_id != current_user.id:
+    if chat_session is not None and (current_user is None or chat_session.user_id != current_user.id):
         raise HTTPException(status_code=403, detail="Access denied to chat session")
 
-    saved_repo = await _get_session_repo(session_id, db)
+    saved_repo = (
+        _session_repository(chat_session)
+        if chat_session is not None
+        else await _get_guest_repository(session_id)
+    )
     if saved_repo is not None and request.repository_id is not None and request.repository_id != saved_repo:
         raise HTTPException(status_code=400, detail="Chat session is bound to a different repository")
-    repo_id = saved_repo or request.repository_id
+    repo_id = saved_repo
     if repo_id is None:
         raise HTTPException(status_code=404, detail="Chat session not found or missing repository_id")
     await ensure_repository_access(db, repo_id, current_user)
@@ -315,11 +306,14 @@ async def send_chat_message(
             user_id=current_user.id if current_user is not None else None,
         )
         if chat_session is not None:
+            # Both inserts may share a clock tick. Give the pair a strict order.
+            sent_at = datetime.now(timezone.utc)
             db.add(
                 ChatMessage(
                     id=uuid.uuid4(),
                     session_id=session_id,
                     role="user",
+                    created_at=sent_at,
                     content=clean_message,
                 )
             )
@@ -328,11 +322,10 @@ async def send_chat_message(
                     id=uuid.uuid4(),
                     session_id=session_id,
                     role="assistant",
+                    created_at=sent_at + timedelta(microseconds=1),
                     content=response.answer,
                 )
             )
-            await db.commit()
-        elif current_user is not None:
             await db.commit()
         return response
     except HTTPException:

@@ -21,7 +21,8 @@ class RiskCalculator:
         findings.extend(self.rule_engine.evaluate_complexity(target_id, target_type, complexity))
         findings.extend(self.rule_engine.evaluate_churn(target_id, target_type, churn))
         findings.extend(self.rule_engine.evaluate_coupling(target_id, target_type, fan_in, fan_out))
-        findings.extend(self.rule_engine.evaluate_coverage(target_id, target_type, coverage))
+        if "test_coverage" in metrics:
+            findings.extend(self.rule_engine.evaluate_coverage(target_id, target_type, coverage))
 
         weights = self.policy.get_weights()
 

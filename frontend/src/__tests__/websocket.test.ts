@@ -47,7 +47,7 @@ const { default: useAppStore } = await import('../store/useAppStore');
 test('connectJobWebSocket encodes token, updates activeJob on job_progress, and disconnects cleanly', () => {
   createdSockets.length = 0;
   storeMap.clear();
-  storeMap.set('token', 'tok/with+special=');
+  useAppStore.getState().setToken('tok/with+special=');
   const events: any[] = [];
 
   const disconnect = connectJobWebSocket('repo-123', (ev) => events.push(ev));
@@ -55,7 +55,7 @@ test('connectJobWebSocket encodes token, updates activeJob on job_progress, and 
   const sock = createdSockets[0];
   assert.equal(
     sock.url,
-    'ws://localhost:8000/api/v1/ws/repositories/repo-123?token=tok%2Fwith%2Bspecial%3D'
+    'ws://localhost:5173/api/v1/ws/repositories/repo-123?token=tok%2Fwith%2Bspecial%3D'
   );
 
   sock.onopen?.();
@@ -77,15 +77,18 @@ test('connectJobWebSocket encodes token, updates activeJob on job_progress, and 
 
   disconnect();
   assert.equal(sock.closed, true);
+  assert.equal(sock.onmessage, null);
+  assert.equal(sock.onopen, null);
   assert.equal(useAppStore.getState().wsConnected, false);
 });
 
 test('connectJobWebSocket does not schedule reconnect on 4001 auth rejection', async () => {
   createdSockets.length = 0;
   storeMap.clear();
+  useAppStore.getState().syncSession();
   const disconnect = connectJobWebSocket(null);
   assert.equal(createdSockets.length, 1);
-  assert.equal(createdSockets[0].url, 'ws://localhost:8000/api/v1/ws/live');
+  assert.equal(createdSockets[0].url, 'ws://localhost:5173/api/v1/ws/live');
   createdSockets[0].onclose?.({ code: 4001 });
   assert.equal(useAppStore.getState().wsConnected, false);
   disconnect();

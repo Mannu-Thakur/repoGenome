@@ -1,3 +1,4 @@
+from typing import Any
 import uuid
 from typing import Dict, List, Optional
 from app.analysis.callgraph.models import CallGraph, CallGraphNode, CallGraphEdge
@@ -6,7 +7,7 @@ class CallGraphBuilder:
     def __init__(self) -> None:
         pass
 
-    async def build(self, relations: List[Dict], symbols: Dict[uuid.UUID, Dict]) -> CallGraph:
+    async def build(self, relations: List[Dict[str, Any]], symbols: Dict[uuid.UUID, Dict[str, Any]]) -> CallGraph:
         graph = CallGraph()
         
         for symbol_id, symbol_data in symbols.items():

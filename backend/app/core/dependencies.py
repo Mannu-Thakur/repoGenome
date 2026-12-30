@@ -1,36 +1,25 @@
 import hashlib
 import uuid
 from datetime import datetime, timezone
-from typing import AsyncGenerator, Any
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from typing import Any
 from fastapi import Depends, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-try:
-    from neo4j import AsyncSession as Neo4jSession
-except ImportError:
-    Neo4jSession = Any
-
-try:
-    from redis.asyncio import Redis
-except ImportError:
-    Redis = Any
 
 from app.core.security import verify_token
 from app.core.exceptions import AuthenticationError, AuthorizationError, NotFoundError
 from app.domain.models.api_key import ApiKey
-from app.domain.models.user import User
+from app.domain.models.user import User as User
 from app.infrastructure.postgres.session import get_db, get_session_factory
 from app.infrastructure.postgres.repositories.user_repository import UserRepository
 from app.infrastructure.neo4j.driver import get_neo4j_session
 from app.infrastructure.redis.client import get_redis_client
 
 async def get_neo4j() -> AsyncGenerator[Any, None]:
-    if get_neo4j_session:
-        async with await get_neo4j_session() as session:
-            try:
-                yield session
-            finally:
-                await session.close()
+    async with await get_neo4j_session() as session:
+        yield session
+
 
 async def get_redis() -> AsyncGenerator[Any, None]:
     client = get_redis_client()
@@ -78,6 +67,8 @@ async def get_current_user(
         return await _authenticate_api_key(token, db)
 
     token_data = verify_token(token)
+    if token_data.type != "access":
+        raise AuthenticationError("Access token required")
 
     user_repo = UserRepository(db)
     user = None
@@ -105,7 +96,7 @@ async def require_auth_in_production(
     """Enforce Bearer JWT or API key authentication in production; allow optional local dev access."""
     from app.core.config import settings
     if authorization is None and not x_api_key:
-        if settings.app_env == "production":
+        if settings.app_env != "development":
             raise AuthenticationError("Authentication required in production")
         return None
     user = await get_current_user(authorization=authorization, x_api_key=x_api_key, db=db)
@@ -113,7 +104,7 @@ async def require_auth_in_production(
         raise AuthenticationError("Account is deactivated")
     return user
 
-def require_role(*roles: str):
+def require_role(*roles: str) -> Callable[..., Awaitable[User]]:
     allowed = {r.strip().lower() for r in roles if r}
     async def role_checker(
         organization_id: uuid.UUID | None = None,
@@ -148,7 +139,7 @@ async def ensure_project_access(
     allowed_roles: set[str] | None = None,
 ) -> None:
     if current_user is None:
-        return
+        raise AuthenticationError("Sign in to access this project")
     from app.domain.models import Project
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalars().first()
     if project is None:
@@ -172,9 +163,7 @@ async def ensure_repository_access(
     current_user: User | None,
     allowed_roles: set[str] | None = None,
 ) -> None:
-    """Enforce organization/tenant membership for project-scoped repositories when authenticated."""
-    if current_user is None:
-        return
+    """Guests can use unscoped development repositories only."""
     from app.domain.models import Repository
     repo = (
         await db.execute(
@@ -183,7 +172,12 @@ async def ensure_repository_access(
     ).scalars().first()
     if repo is None:
         raise NotFoundError(f"Repository '{repository_id}' not found")
-    if repo.project_id is None or current_user.is_superuser:
+    if current_user is not None and current_user.is_superuser:
+        return
+    if repo.project_id is None:
+        from app.core.config import settings
+        if settings.app_env != "development":
+            raise AuthorizationError("Repository requires a project assignment")
         return
     await ensure_project_access(db, repo.project_id, current_user, allowed_roles=allowed_roles)
 

@@ -42,6 +42,7 @@ export interface ImpactResult {
   affected_components?: AffectedComponent[];
   affected_tests?: TestImpactItem[];
   affected_symbols_count?: number;
+  truncated?: boolean;
   found_target?: boolean;
   summary?: string;
   id?: string;

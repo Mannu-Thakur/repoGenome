@@ -19,6 +19,10 @@ import ErrorBoundary from './components/common/ErrorBoundary';
 const App: React.FC = () => {
   const activeTab = useAppStore((state) => state.activeTab);
 
+  const sessionId = useAppStore(state => state.sessionId);
+  const repositoryId = useAppStore(state => state.activeRepository?.id);
+  const indexedAt = useAppStore(state => state.activeRepository?.stats?.last_indexed_at);
+  const scoped = activeTab !== 'repositories' && activeTab !== 'settings';
   const renderActiveView = () => {
     switch (activeTab) {
       case 'repositories':
@@ -44,10 +48,10 @@ const App: React.FC = () => {
 
   return (
     <ErrorBoundary>
-      <MainLayout>
-        {renderActiveView()}
+      <MainLayout key={sessionId}>
+        <React.Fragment key={scoped ? repositoryId + ":" + (indexedAt || "") : activeTab}>{renderActiveView()}</React.Fragment>
       </MainLayout>
-      <ConnectRepoModal />
+      <ConnectRepoModal key={sessionId} />
     </ErrorBoundary>
   );
 };

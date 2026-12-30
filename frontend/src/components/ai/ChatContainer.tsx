@@ -7,11 +7,13 @@ import { Send, Sparkles, Cpu } from 'lucide-react';
 interface ChatContainerProps {
   messages?: ChatMessage[];
   isTyping?: boolean;
+  loadingHistory?: boolean;
   onSendMessage?: (content: string) => void;
 }
 
 export const ChatContainer: React.FC<ChatContainerProps> = ({ 
-  messages = [], 
+  messages = [],
+  loadingHistory = false,
   isTyping = false, 
   onSendMessage = () => {} 
 }) => {
@@ -34,7 +36,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (input.trim() && !isTyping) {
+    if (input.trim() && !isTyping && !loadingHistory) {
       onSendMessage(input.trim());
       setInput('');
     }
@@ -44,7 +46,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative', overflow: 'hidden', background: 'transparent' }}>
       
       {/* Message List Area */}
-      <div ref={messagesContainerRef} style={{ flex: 1, overflowY: 'auto', padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div ref={messagesContainerRef} role="log" aria-label="Conversation" className="chat-messages" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
         {messages.length === 0 ? (
           <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)', textAlign: 'center', padding: '24px 20px', gap: 16 }}>
             {/* Skeuomorphic Extruded Metallic Sphere Icon */}
@@ -106,13 +108,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
 
       {/* Skeuomorphic Prompt Input Area */}
       <div
+        className="chat-composer"
         style={{
-          padding: '16px 24px 20px 24px',
           background: 'linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(10, 15, 22, 0.9) 100%)',
           borderTop: '1px solid rgba(255, 255, 255, 0.04)'
         }}
       >
-        {messages.length === 0 && (
+        {messages.length === 0 && !loadingHistory && !isTyping && (
           <PromptSuggestions onSelect={(prompt) => onSendMessage(prompt)} />
         )}
         
@@ -120,10 +122,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           <div className="skeuo-input-container">
             <input
               type="text"
+              aria-label="Chat message"
+              maxLength={4000}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about architecture, blast radius, or risks..."
-              disabled={isTyping}
+              disabled={isTyping || loadingHistory}
               style={{
                 width: '100%',
                 paddingLeft: 20,
@@ -142,7 +146,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             />
             <button
               type="submit"
-              disabled={!input.trim() || isTyping}
+              aria-label="Send message"
+              disabled={!input.trim() || isTyping || loadingHistory}
               className={`skeuo-btn ${input.trim() ? 'skeuo-btn-primary' : ''}`}
               style={{
                 position: 'absolute',

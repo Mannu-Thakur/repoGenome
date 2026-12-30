@@ -210,6 +210,8 @@ def test_indexes_jobs_lifecycle_and_listing(tmp_path):
         get_res = client.get(f"/api/v1/jobs/{job.id}")
         assert get_res.status_code == 200
         assert get_res.json()["status"] == "queued"
+        duplicate = client.post(f"/api/v1/repositories/{repo_id}/indexes")
+        assert duplicate.status_code == 409
 
         cancel_res = client.post(f"/api/v1/jobs/{job.id}/cancel")
         assert cancel_res.status_code == 200
@@ -423,7 +425,16 @@ def test_queries_router_mounted(tmp_path):
     try:
         client = _create_client_with_db(session_factory)
         repo_id = uuid.uuid4()
-        res = client.post(f"/api/v1/repositories/{repo_id}/query", json={"query": "Where is auth handled?"})
+        path = f"/api/v1/repositories/{repo_id}/query"
+        assert client.post(path, json={"query": "Missing repo"}).status_code == 404
+
+        async def seed_repo() -> None:
+            async with session_factory() as session:
+                session.add(Repository(id=repo_id, name="query-test"))
+                await session.commit()
+
+        asyncio.run(seed_repo())
+        res = client.post(path, json={"query": "Where is auth handled?"})
         assert res.status_code == 200
         body = res.json()
         assert "answer" in body
@@ -530,11 +541,12 @@ def test_github_webhook_hmac_validation(tmp_path):
             assert bad_sig.status_code == 401
 
             good_sig = "sha256=" + hmac.new(b"top-secret", body, hashlib.sha256).hexdigest()
+            delivery_id = str(uuid.uuid4())
             # Graceful ack even when Celery worker queue is unavailable
             fallback_res = client.post(
                 "/api/v1/webhooks/github",
                 content=body,
-                headers={"Content-Type": "application/json", "X-Hub-Signature-256": good_sig, "X-GitHub-Event": "push"},
+                headers={"Content-Type": "application/json", "X-Hub-Signature-256": good_sig, "X-GitHub-Event": "push", "X-GitHub-Delivery": delivery_id},
             )
             assert fallback_res.status_code == 200
             assert fallback_res.json()["event"] == "push"
@@ -552,7 +564,7 @@ def test_github_webhook_hmac_validation(tmp_path):
                 ok_res = client.post(
                     "/api/v1/webhooks/github",
                     content=body,
-                    headers={"Content-Type": "application/json", "X-Hub-Signature-256": good_sig, "X-GitHub-Event": "push"},
+                    headers={"Content-Type": "application/json", "X-Hub-Signature-256": good_sig, "X-GitHub-Event": "push", "X-GitHub-Delivery": delivery_id},
                 )
                 assert ok_res.status_code == 200
                 assert ok_res.json()["event"] == "push"

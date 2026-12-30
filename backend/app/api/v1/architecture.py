@@ -27,7 +27,7 @@ async def get_architecture_metrics(
     service: ArchitectureService = Depends(get_architecture_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.get_metrics(repository_id, top_n=top_n)
 
@@ -38,7 +38,7 @@ async def get_architecture_smells(
     service: ArchitectureService = Depends(get_architecture_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     await ensure_repository_access(db, repository_id, current_user)
     return await service.get_smells(repository_id)
 
@@ -46,10 +46,10 @@ async def get_architecture_smells(
 @router.post("/layer-check")
 async def check_architecture_layers(
     repository_id: uuid.UUID,
-    body: LayerCheckRequest = LayerCheckRequest(),
+    body: LayerCheckRequest | None = None,
     service: ArchitectureService = Depends(get_architecture_service),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(require_auth_in_production),
-):
+) -> dict[str, object]:
     await ensure_repository_access(db, repository_id, current_user)
-    return await service.validate_layers(repository_id, layer_config=body.layer_config)
+    return await service.validate_layers(repository_id, layer_config=body.layer_config if body else None)

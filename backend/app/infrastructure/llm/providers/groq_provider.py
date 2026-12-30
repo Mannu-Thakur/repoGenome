@@ -15,7 +15,7 @@ except ImportError:  # pragma: no cover - optional SDK dependency
         status_code: int = 500
 
 from app.core.exceptions import ConfigurationError, LLMProviderError
-from app.infrastructure.llm.base import LLMProvider, Message, LLMResponse
+from app.infrastructure.llm.base import LLMProvider, Message, LLMResponse, chat_messages
 
 class GroqProvider(LLMProvider):
     def __init__(self, api_key: str, model: str, max_retries: int = 3, timeout: float = 60.0):
@@ -37,7 +37,7 @@ class GroqProvider(LLMProvider):
         try:
             response = await self._client.chat.completions.create(
                 model=self._model,
-                messages=[{"role": m.role, "content": m.content} for m in messages],
+                messages=chat_messages(messages),
                 max_tokens=max_tokens,
                 temperature=temperature,
             )
@@ -61,16 +61,14 @@ class GroqProvider(LLMProvider):
         except APIStatusError as e:
             raise LLMProviderError(provider='groq', detail=f'Groq API error {e.status_code}') from e
     
-    async def structured_generate(self, messages: list[Message], schema: type, *, max_tokens: int = 4096):
+    async def structured_generate(self, messages: list[Message], schema: type, *, max_tokens: int = 4096) -> object:
         """Generate a validated Pydantic object via Groq JSON object mode."""
         schema_json = json.dumps(schema.model_json_schema()) if hasattr(schema, "model_json_schema") else "{}"
         schema_instruction = (
             "Respond with ONLY a valid JSON object matching this JSON Schema (no markdown fences, no commentary):\n"
             f"{schema_json}"
         )
-        payload_messages = [{"role": "system", "content": schema_instruction}] + [
-            {"role": m.role, "content": m.content} for m in messages
-        ]
+        payload_messages = chat_messages([Message(role="system", content=schema_instruction), *messages])
         try:
             response = await self._client.chat.completions.create(
                 model=self._model,

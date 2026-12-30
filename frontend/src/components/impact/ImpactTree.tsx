@@ -13,6 +13,7 @@ export interface ImpactNode {
 }
 
 interface ImpactTreeProps {
+  sampleTargets?: string[];
   data?: ImpactNode[];
   targetSymbol?: string;
   hasAnalyzed?: boolean;
@@ -92,6 +93,7 @@ const TreeNode: React.FC<{ node: ImpactNode; level: number }> = ({ node, level }
 
 export const ImpactTree: React.FC<ImpactTreeProps> = ({
   data = [],
+  sampleTargets = [],
   targetSymbol = '',
   hasAnalyzed = false,
   isAnalyzing = false,
@@ -146,10 +148,10 @@ export const ImpactTree: React.FC<ImpactTreeProps> = ({
         <div className="prize-glass-panel" style={{ padding: 18 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 10 }}>
             <Info style={{ width: 15, height: 15, color: 'rgba(255, 255, 255, 0.8)' }} />
-            <span>Try searching for existing repository symbols or sample targets:</span>
+            <span>Try searching for a symbol indexed in this repository.</span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-            {['PaymentService', 'POST /api/checkout', 'AuthService', 'DatabasePool', 'health_check', 'CitationBuilder'].map((st) => (
+            {sampleTargets.map((st) => (
               <button
                 key={st}
                 onClick={() => onSelectSample && onSelectSample(st)}

@@ -22,6 +22,12 @@ export interface BackendIndexJob {
   completed_at?: string | null;
 }
 
+export const isJobActive = (status?: string) =>
+  ['queued', 'cloning', 'parsing', 'analyzing', 'building_graph', 'analyzing_risks',
+    'building_index', 'running', 'pending', 'in_progress', 'indexing'].includes(
+    (status || '').toLowerCase()
+  );
+
 export const triggerIndex = (repoId: string) =>
   apiFetch<BackendIndexJob>(`/repositories/${repoId}/indexes`, {
     method: 'POST'

@@ -3,7 +3,7 @@ import uuid
 import structlog
 from typing import Any
 from sqlalchemy import select
-from app.workers.worker import celery_app
+from app.workers.worker import TaskContext, worker_task
 from app.workers.pipelines.stages.embedding import EmbeddingStage
 from app.workers.pipelines.stages.base_stage import PipelineContext
 
@@ -67,8 +67,8 @@ async def _generate_embeddings(repository_version_id: str) -> None:
             pass
 
 
-@celery_app.task(bind=True, max_retries=3)
-def generate_embeddings_task(self: Any, repository_version_id: str) -> None:
+@worker_task
+def generate_embeddings_task(self: TaskContext, repository_version_id: str) -> None:
     logger.bind(repository_version_id=repository_version_id).info("Starting generate_embeddings_task")
     try:
         asyncio.run(_generate_embeddings(repository_version_id))
